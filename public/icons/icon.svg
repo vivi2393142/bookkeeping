@@ -1,6 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#1A1816" />
-  <rect x="96" y="112" width="320" height="288" rx="36" fill="#F9F8F6" />
-  <path d="M160 208h192M160 272h128M160 336h96" stroke="#4A3B32" stroke-width="28" stroke-linecap="round" />
-  <circle cx="344" cy="324" r="32" fill="#3F5E4D" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#f5f4f2" />
+  <rect x="28" y="28" width="456" height="456" rx="90" stroke="#e3e1dd" stroke-width="2" />
+  <!-- Card peeking from top of wallet -->
+  <path
+    d="M176 154v-20a20 20 0 0 1 20-20h140a20 20 0 0 1 20 20v20"
+    stroke="#17161a"
+    stroke-width="18"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Minimalist wallet / ledger body -->
+  <rect
+    x="120"
+    y="154"
+    width="272"
+    height="216"
+    rx="32"
+    stroke="#17161a"
+    stroke-width="18"
+    stroke-linejoin="round"
+  />
+  <!-- Clasp strap -->
+  <path
+    d="M392 232h-76a30 30 0 0 0 0 60h76"
+    stroke="#17161a"
+    stroke-width="18"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Single oxblood accent dot -->
+  <circle cx="320" cy="262" r="14" fill="#8a2233" />
 </svg>
