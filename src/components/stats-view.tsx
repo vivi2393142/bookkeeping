@@ -163,13 +163,13 @@ export function StatsView({
           </div>
         )}
 
-        <div className="grid grid-cols-2 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+        <div className="grid grid-cols-2 divide-x divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
           <button
             type="button"
             onClick={() => setTxType("INCOME")}
             className={`py-2.5 text-xs font-semibold ${
               txType === "INCOME"
-                ? "border-b-2 border-[var(--status-success)] text-[var(--status-success)]"
+                ? "border-b-2 border-b-[var(--status-success)] text-[var(--status-success)]"
                 : "text-[var(--text-secondary)]"
             }`}
           >
@@ -180,7 +180,7 @@ export function StatsView({
             onClick={() => setTxType("EXPENSE")}
             className={`py-2.5 text-xs font-semibold ${
               txType === "EXPENSE"
-                ? "border-b-2 border-[var(--status-alert)] text-[var(--status-alert)]"
+                ? "border-b-2 border-b-[var(--status-alert)] text-[var(--status-alert)]"
                 : "text-[var(--text-secondary)]"
             }`}
           >
