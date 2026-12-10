@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
 interface AccountRow {
@@ -35,6 +35,8 @@ const SUBTYPE_OPTIONS = [
 
 export function AccountsManager() {
   const [accounts, setAccounts] = React.useState<AccountRow[]>([]);
+  const [archivedAccounts, setArchivedAccounts] = React.useState<AccountRow[]>([]);
+  const [showArchived, setShowArchived] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [message, setMessage] = React.useState<string | null>(null);
 
@@ -54,12 +56,11 @@ export function AccountsManager() {
     try {
       const res = await fetch("/api/v1/accounts");
       const data = await res.json();
-      setAccounts(
-        ((data.accounts ?? []) as AccountRow[]).filter(
-          (a) =>
-            (a.type === "ASSET" || a.type === "LIABILITY") && !a.isArchived
-        )
+      const allAssetLiab = ((data.accounts ?? []) as AccountRow[]).filter(
+        (a) => a.type === "ASSET" || a.type === "LIABILITY"
       );
+      setAccounts(allAssetLiab.filter((a) => !a.isArchived));
+      setArchivedAccounts(allAssetLiab.filter((a) => a.isArchived));
     } finally {
       setLoading(false);
     }
@@ -137,6 +138,18 @@ export function AccountsManager() {
     setEditing(null);
     setMessage(data.message ?? (data.deleted ? "已刪除帳戶" : "已封存帳戶"));
     load();
+  }
+
+  async function handleRestore(acc: AccountRow) {
+    const res = await fetch(`/api/v1/accounts/${acc.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isArchived: false }),
+    });
+    if (res.ok) {
+      setMessage(`已恢復帳戶「${acc.name}」`);
+      load();
+    }
   }
 
   return (
@@ -233,6 +246,51 @@ export function AccountsManager() {
               </div>
             </section>
           ))
+        )}
+
+        {/* Archived accounts toggle & restore */}
+        {archivedAccounts.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 text-xs text-[var(--text-secondary)]"
+            >
+              {showArchived ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+              {showArchived
+                ? "隱藏已封存帳戶"
+                : `顯示已封存帳戶 (${archivedAccounts.length})`}
+            </button>
+
+            {showArchived && (
+              <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] opacity-75">
+                <div className="divide-y divide-[var(--border)]">
+                  {archivedAccounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="flex items-center justify-between px-3.5 py-2.5 text-sm"
+                    >
+                      <span className="text-[var(--text-secondary)]">
+                        {acc.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRestore(acc)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        恢復
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         )}
 
         {/* Add Account Modal */}

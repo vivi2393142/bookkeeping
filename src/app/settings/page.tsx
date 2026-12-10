@@ -7,12 +7,24 @@ import {
   Coins,
   DatabaseBackup,
   FileSpreadsheet,
+  FolderTree,
   Smartphone,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AppShell } from "@/components/app-shell";
 
 const MENU_GROUPS = [
+  {
+    title: "類別與帳戶",
+    items: [
+      {
+        href: "/settings/categories",
+        label: "收支類別",
+        desc: "管理支出／收入大項目與子類別",
+        icon: FolderTree,
+      },
+    ],
+  },
   {
     title: "資料與備份",
     items: [
