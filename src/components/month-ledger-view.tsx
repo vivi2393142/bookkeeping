@@ -280,20 +280,38 @@ export function MonthLedgerView({
                       const hasIncome = tx.entries.some(
                         (e) => e.accountType === "INCOME"
                       );
+                      const expenseTotal = tx.entries
+                        .filter((e) => e.accountType === "EXPENSE")
+                        .reduce((s, e) => s + e.baseAmountMinor, 0);
                       const totalTwd = tx.entries
                         .filter((e) => e.baseAmountMinor > 0)
                         .reduce((s, e) => s + e.baseAmountMinor, 0);
+                      const arSplitAmt =
+                        hasExpense && totalTwd > expenseTotal
+                          ? totalTwd - expenseTotal
+                          : 0;
+
+                      const displayAmount = hasExpense
+                        ? expenseTotal
+                        : totalTwd;
 
                       const catLeg = tx.entries.find(
                         (e) =>
                           e.accountType === "EXPENSE" ||
                           e.accountType === "INCOME"
                       );
-                      const payLeg = tx.entries.find(
-                        (e) =>
-                          e.accountType === "ASSET" ||
-                          e.accountType === "LIABILITY"
-                      );
+                      const payLeg =
+                        tx.entries.find(
+                          (e) =>
+                            e.baseAmountMinor < 0 &&
+                            (e.accountType === "ASSET" ||
+                              e.accountType === "LIABILITY")
+                        ) ??
+                        tx.entries.find(
+                          (e) =>
+                            e.accountType === "ASSET" ||
+                            e.accountType === "LIABILITY"
+                        );
 
                       return (
                         <button
@@ -309,6 +327,8 @@ export function MonthLedgerView({
                             <p className="truncate text-xs text-[var(--text-secondary)]">
                               {catLeg?.accountName ?? "轉帳"} ·{" "}
                               {payLeg?.accountName ?? ""}
+                              {arSplitAmt > 0 &&
+                                `（含代墊 ${arSplitAmt.toLocaleString()} / 實付 ${totalTwd.toLocaleString()}）`}
                             </p>
                           </div>
 
@@ -316,12 +336,12 @@ export function MonthLedgerView({
                             className={`tabular-nums text-sm font-semibold ${
                               hasIncome
                                 ? "text-[var(--status-success)]"
-                                : hasExpense
+                                : hasExpense && expenseTotal > 0
                                   ? "text-[var(--status-alert)]"
                                   : "text-[var(--text-primary)]"
                             }`}
                           >
-                            {totalTwd.toLocaleString()}
+                            {displayAmount.toLocaleString()}
                           </span>
                         </button>
                       );
