@@ -3,10 +3,16 @@ import { ChevronLeft } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { QuickEntryForm } from "@/components/quick-entry-form";
 
-export default function QuickEntryPage() {
+export default async function QuickEntryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ id?: string }>;
+}) {
+  const { id } = await searchParams;
+
   return (
     <AppShell
-      title="記一筆"
+      title={id ? "編輯" : "記一筆"}
       showFab={false}
       headerRight={
         <Link
@@ -18,7 +24,7 @@ export default function QuickEntryPage() {
         </Link>
       }
     >
-      <QuickEntryForm />
+      <QuickEntryForm {...(id ? { editTransactionId: id } : {})} />
     </AppShell>
   );
 }

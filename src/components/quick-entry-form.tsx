@@ -113,8 +113,15 @@ function evaluateCalcExpression(expr: string): string {
   }
 }
 
-export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
+export function QuickEntryForm({
+  onSuccess,
+  editTransactionId,
+}: {
+  onSuccess?: () => void;
+  editTransactionId?: string;
+}) {
   const router = useRouter();
+  const isEditing = Boolean(editTransactionId);
 
   const [kind, setKind] = React.useState<"EXPENSE" | "INCOME" | "TRANSFER">(
     "EXPENSE"
@@ -160,13 +167,57 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
     Promise.all([
       fetch("/api/v1/accounts").then((r) => r.json()),
       fetch("/api/v1/exchange-rates").then((r) => r.json()),
+      editTransactionId
+        ? fetch(`/api/v1/transactions/${editTransactionId}`).then((r) => r.json())
+        : Promise.resolve(null),
     ])
-      .then(([accData, rateData]) => {
+      .then(([accData, rateData, txData]) => {
         const list = ((accData.accounts ?? []) as AccountOption[]).filter(
           (a) => !a.isArchived
         );
         setAccounts(list);
         setRates((rateData.rates ?? []) as ExchangeRateOption[]);
+
+        if (txData?.transaction) {
+          const tx = txData.transaction as {
+            postedAt: string;
+            description: string;
+            memo: string | null;
+            entries: Array<{
+              accountId: string;
+              accountType: string;
+              baseAmountMinor: number;
+            }>;
+          };
+          const d = new Date(tx.postedAt);
+          setSelectedDate(d);
+          setCalYear(d.getFullYear());
+          setCalMonth(d.getMonth());
+          setDescription(tx.description);
+          setMemo(tx.memo ?? "");
+
+          const debitLeg = tx.entries.find((e) => e.baseAmountMinor > 0);
+          const creditLeg = tx.entries.find((e) => e.baseAmountMinor < 0);
+          if (debitLeg) setExpr(String(debitLeg.baseAmountMinor));
+
+          const hasExp = tx.entries.some((e) => e.accountType === "EXPENSE");
+          const hasInc = tx.entries.some((e) => e.accountType === "INCOME");
+          if (hasExp) {
+            setKind("EXPENSE");
+            if (creditLeg) setFromAccountId(creditLeg.accountId);
+            if (debitLeg) setToAccountId(debitLeg.accountId);
+          } else if (hasInc) {
+            setKind("INCOME");
+            if (creditLeg) setFromAccountId(creditLeg.accountId);
+            if (debitLeg) setToAccountId(debitLeg.accountId);
+          } else {
+            setKind("TRANSFER");
+            if (creditLeg) setFromAccountId(creditLeg.accountId);
+            if (debitLeg) setToAccountId(debitLeg.accountId);
+          }
+          setActiveDock("none");
+          return;
+        }
 
         const cashOrBank = list.find(
           (a) =>
@@ -183,10 +234,10 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
         if (defaultFeeExp) setFeeExpenseId(defaultFeeExp.id);
       })
       .catch(() => {});
-  }, []);
+  }, [editTransactionId]);
 
   React.useEffect(() => {
-    if (accounts.length === 0) return;
+    if (accounts.length === 0 || isEditing) return;
     const assetLiab = accounts.filter(
       (a) => a.type === "ASSET" || a.type === "LIABILITY"
     );
@@ -312,6 +363,31 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
     setMessage(null);
 
     try {
+      if (isEditing && editTransactionId) {
+        const debitAccId = kind === "INCOME" ? toAccountId : toAccountId;
+        const creditAccId = kind === "INCOME" ? fromAccountId : fromAccountId;
+        const res = await fetch(`/api/v1/transactions/${editTransactionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            postedAt: selectedDate.toISOString(),
+            description: payload.description,
+            memo: payload.memo ?? null,
+            amountTwd:
+              currency === "TWD"
+                ? Math.round(evaluated)
+                : Math.round(Number(baseAmountTwd || evaluated)),
+            debitAccountId: debitAccId,
+            creditAccountId: creditAccId,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "更新失敗");
+        router.push("/");
+        router.refresh();
+        return;
+      }
+
       if (!navigator.onLine) {
         await enqueueOfflineMutation("/api/v1/transactions", payload);
         setMessage("已離線暫存，連線後自動同步");
@@ -712,7 +788,7 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
         </p>
       )}
 
-      {/* Save & Continue buttons */}
+      {/* Save & Continue / Delete buttons */}
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
@@ -723,14 +799,33 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
           <Check className="h-4 w-4" />
           {submitting ? "儲存中..." : "儲存"}
         </button>
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => saveTransaction(true)}
-          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-3 text-sm font-medium disabled:opacity-50"
-        >
-          繼續
-        </button>
+        {isEditing && editTransactionId ? (
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={async () => {
+              setSubmitting(true);
+              await fetch(`/api/v1/transactions/${editTransactionId}`, {
+                method: "DELETE",
+              });
+              router.push("/");
+              router.refresh();
+            }}
+            className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-3 text-sm font-medium text-[var(--status-alert)] disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" />
+            刪除
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => saveTransaction(true)}
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-3 text-sm font-medium disabled:opacity-50"
+          >
+            繼續
+          </button>
+        )}
       </div>
 
       {/* Bottom Contextual Picker Dock */}

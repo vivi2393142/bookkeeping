@@ -3,9 +3,47 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { journalEntries, transactions } from "@/lib/db/schema";
+import { accounts, journalEntries, transactions } from "@/lib/db/schema";
 import { validateTransactionBalance } from "@/lib/ledger/balance";
 import { FX_RATE_SCALE } from "@/lib/ledger/money";
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id } = await context.params;
+  const txRows = await db
+    .select()
+    .from(transactions)
+    .where(eq(transactions.id, id))
+    .limit(1);
+
+  const tx = txRows[0];
+  if (!tx) {
+    return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
+  }
+
+  const entries = await db
+    .select()
+    .from(journalEntries)
+    .where(eq(journalEntries.transactionId, id));
+
+  const allAccounts = await db.select().from(accounts);
+  const accMap = new Map(allAccounts.map((a) => [a.id, a]));
+
+  return NextResponse.json({
+    transaction: {
+      ...tx,
+      entries: entries.map((e) => ({
+        ...e,
+        accountType: accMap.get(e.accountId)?.type ?? "EXPENSE",
+      })),
+    },
+  });
+}
 
 const UpdateTxSchema = z.object({
   postedAt: z.string().optional(),

@@ -2,13 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
   Search,
-  Split,
-  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
@@ -32,13 +31,6 @@ interface TxRow {
   entries: TxEntry[];
 }
 
-interface AccountOption {
-  id: string;
-  name: string;
-  type: string;
-  isArchived?: boolean;
-}
-
 function shiftMonth(monthKey: string, delta: number): string {
   const [y, m] = monthKey.split("-").map(Number);
   const d = new Date(Date.UTC(y!, m! - 1 + delta, 1));
@@ -51,6 +43,7 @@ function formatMonthLabel(monthKey: string): string {
 }
 
 export function MonthLedgerView() {
+  const router = useRouter();
   const [month, setMonth] = React.useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -58,23 +51,8 @@ export function MonthLedgerView() {
   const [showSearch, setShowSearch] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [items, setItems] = React.useState<TxRow[]>([]);
-  const [accounts, setAccounts] = React.useState<AccountOption[]>([]);
   const [reviewCount, setReviewCount] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
-
-  // Edit transaction modal
-  const [editingTx, setEditingTx] = React.useState<TxRow | null>(null);
-  const [editDesc, setEditDesc] = React.useState("");
-  const [editAmt, setEditAmt] = React.useState("");
-  const [editMemo, setEditMemo] = React.useState("");
-  const [editDebitId, setEditDebitId] = React.useState("");
-  const [editCreditId, setEditCreditId] = React.useState("");
-
-  // Split AR modal
-  const [splitTarget, setSplitTarget] = React.useState<TxRow | null>(null);
-  const [cpName, setCpName] = React.useState("");
-  const [splitAmt, setSplitAmt] = React.useState("");
-  const [feedback, setFeedback] = React.useState<string | null>(null);
 
   const touchStartX = React.useRef<number | null>(null);
   const touchStartY = React.useRef<number | null>(null);
@@ -86,21 +64,14 @@ export function MonthLedgerView() {
       if (q.trim()) params.set("q", q.trim());
       else params.set("month", m);
 
-      const [txRes, sumRes, accRes] = await Promise.all([
+      const [txRes, sumRes] = await Promise.all([
         fetch(`/api/v1/transactions?${params.toString()}`),
         fetch("/api/v1/accounts/summary"),
-        fetch("/api/v1/accounts"),
       ]);
       const txData = await txRes.json();
       const sumData = await sumRes.json();
-      const accData = await accRes.json();
       setItems(txData.transactions ?? []);
       setReviewCount(Number(sumData.needsReviewCount ?? 0));
-      setAccounts(
-        ((accData.accounts ?? []) as AccountOption[]).filter(
-          (a) => !a.isArchived
-        )
-      );
     } finally {
       setLoading(false);
     }
@@ -130,74 +101,6 @@ export function MonthLedgerView() {
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && !query) {
       setMonth((prev) => shiftMonth(prev, dx < 0 ? 1 : -1));
     }
-  }
-
-  function openEdit(tx: TxRow) {
-    const debitLeg = tx.entries.find((e) => e.baseAmountMinor > 0);
-    const creditLeg = tx.entries.find((e) => e.baseAmountMinor < 0);
-    setEditingTx(tx);
-    setEditDesc(tx.description);
-    setEditAmt(String(debitLeg?.baseAmountMinor ?? 0));
-    setEditMemo(tx.memo ?? "");
-    setEditDebitId(debitLeg?.accountId ?? "");
-    setEditCreditId(creditLeg?.accountId ?? "");
-  }
-
-  async function handleSaveEdit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingTx) return;
-    const res = await fetch(`/api/v1/transactions/${editingTx.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        description: editDesc.trim(),
-        memo: editMemo.trim() || null,
-        amountTwd: Math.max(1, Math.round(Number(editAmt))),
-        debitAccountId: editDebitId || undefined,
-        creditAccountId: editCreditId || undefined,
-      }),
-    });
-    if (res.ok) {
-      setEditingTx(null);
-      load(month, query);
-    }
-  }
-
-  async function handleDeleteTx(id: string) {
-    const res = await fetch(`/api/v1/transactions/${id}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      setEditingTx(null);
-      load(month, query);
-    }
-  }
-
-  async function handleSplitAr(e: React.FormEvent) {
-    e.preventDefault();
-    if (!splitTarget) return;
-    setFeedback(null);
-    const res = await fetch(`/api/v1/transactions/${splitTarget.id}/split-ar`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        splits: [
-          {
-            counterpartyName: cpName.trim(),
-            amount: Math.round(Number(splitAmt)),
-          },
-        ],
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setFeedback(data.error ?? "拆帳失敗");
-      return;
-    }
-    setSplitTarget(null);
-    setCpName("");
-    setSplitAmt("");
-    load(month, query);
   }
 
   let monthIncome = 0;
@@ -371,7 +274,7 @@ export function MonthLedgerView() {
                         <button
                           key={tx.id}
                           type="button"
-                          onClick={() => openEdit(tx)}
+                          onClick={() => router.push(`/quick?id=${tx.id}`)}
                           className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
                         >
                           <div className="min-w-0 flex-1">
@@ -402,212 +305,6 @@ export function MonthLedgerView() {
                 </section>
               );
             })}
-          </div>
-        )}
-
-        {/* Edit / Delete Transaction Modal */}
-        {editingTx && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
-            <form
-              onSubmit={handleSaveEdit}
-              className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:rounded-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold">編輯紀錄</h3>
-                {editingTx.entries.length === 2 &&
-                  editingTx.entries.some((e) => e.accountType === "EXPENSE") && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = editingTx;
-                        setEditingTx(null);
-                        setSplitTarget(target);
-                        setSplitAmt(editAmt);
-                        setFeedback(null);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium"
-                    >
-                      <Split className="h-3.5 w-3.5" />
-                      轉為應收應付
-                    </button>
-                  )}
-              </div>
-
-              <div className="mt-4 flex flex-col gap-3">
-                <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
-                  <span className="w-16 text-xs text-[var(--text-secondary)]">
-                    金額
-                  </span>
-                  <input
-                    type="number"
-                    required
-                    inputMode="numeric"
-                    value={editAmt}
-                    onChange={(e) => setEditAmt(e.target.value)}
-                    className="tabular-nums flex-1 bg-transparent font-semibold outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
-                  <span className="w-16 text-xs text-[var(--text-secondary)]">
-                    內容
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={editDesc}
-                    onChange={(e) => setEditDesc(e.target.value)}
-                    className="flex-1 bg-transparent outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
-                  <span className="w-16 text-xs text-[var(--text-secondary)]">
-                    備忘錄
-                  </span>
-                  <input
-                    type="text"
-                    value={editMemo}
-                    onChange={(e) => setEditMemo(e.target.value)}
-                    className="flex-1 bg-transparent outline-none"
-                  />
-                </div>
-
-                {editingTx.entries.length === 2 && (
-                  <>
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs text-[var(--text-secondary)]">
-                        借方科目
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {accounts.slice(0, 18).map((a) => (
-                          <button
-                            key={a.id}
-                            type="button"
-                            onClick={() => setEditDebitId(a.id)}
-                            className={`rounded-md border px-2 py-1 text-xs ${
-                              editDebitId === a.id
-                                ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
-                                : "border-[var(--border)] text-[var(--text-secondary)]"
-                            }`}
-                          >
-                            {a.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs text-[var(--text-secondary)]">
-                        貸方帳戶
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {accounts
-                          .filter(
-                            (a) => a.type === "ASSET" || a.type === "LIABILITY"
-                          )
-                          .map((a) => (
-                            <button
-                              key={a.id}
-                              type="button"
-                              onClick={() => setEditCreditId(a.id)}
-                              className={`rounded-md border px-2 py-1 text-xs ${
-                                editCreditId === a.id
-                                  ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
-                                  : "border-[var(--border)] text-[var(--text-secondary)]"
-                              }`}
-                            >
-                              {a.name}
-                            </button>
-                          ))}
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                <div className="mt-2 flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTx(editingTx.id)}
-                    className="inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--status-alert)] hover:bg-[var(--surface-subtle)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    刪除
-                  </button>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingTx(null)}
-                      className="rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-medium"
-                    >
-                      取消
-                    </button>
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-[var(--accent)] px-5 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
-                    >
-                      儲存
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Split AR Modal */}
-        {splitTarget && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <form
-              onSubmit={handleSplitAr}
-              className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
-            >
-              <h3 className="text-base font-semibold">
-                轉為應收應付：{splitTarget.description}
-              </h3>
-              <div className="mt-4 flex flex-col gap-3">
-                <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-                  <span>對象名稱</span>
-                  <input
-                    type="text"
-                    required
-                    value={cpName}
-                    onChange={(e) => setCpName(e.target.value)}
-                    placeholder="例如：力萱、球友"
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-                  <span>代墊台幣金額</span>
-                  <input
-                    type="number"
-                    required
-                    inputMode="numeric"
-                    value={splitAmt}
-                    onChange={(e) => setSplitAmt(e.target.value)}
-                    className="tabular-nums rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
-                  />
-                </label>
-                {feedback && (
-                  <p className="text-xs text-[var(--status-alert)]">{feedback}</p>
-                )}
-                <div className="mt-2 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSplitTarget(null)}
-                    className="rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-medium"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
-                  >
-                    確認
-                  </button>
-                </div>
-              </div>
-            </form>
           </div>
         )}
       </div>
