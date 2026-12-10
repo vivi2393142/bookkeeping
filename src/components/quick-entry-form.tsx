@@ -37,7 +37,7 @@ interface ArSplitDraft {
   amountTwd: string;
 }
 
-type ActiveDock = "date" | "amount" | "category" | "from" | "to" | "none";
+type ActiveDock = "date" | "amount" | "fee" | "category" | "from" | "to" | "none";
 
 const CURRENCY_PILLS = [
   "TWD",
@@ -299,15 +299,17 @@ export function QuickEntryForm({
   const personalBurden = Math.max(0, totalTwdNum - arTotalNum);
 
   function pressKey(key: string) {
+    const isFee = activeDock === "fee";
+    const setter = isFee ? setFeeAmount : setExpr;
     if (key === "DEL") {
-      setExpr((prev) => prev.slice(0, -1));
+      setter((prev) => prev.slice(0, -1));
     } else if (key === "=") {
-      setExpr((prev) => evaluateCalcExpression(prev));
+      setter((prev) => evaluateCalcExpression(prev));
     } else if (key === "DONE") {
-      setExpr((prev) => evaluateCalcExpression(prev));
+      setter((prev) => evaluateCalcExpression(prev));
       setActiveDock(kind === "TRANSFER" ? "from" : "category");
     } else {
-      setExpr((prev) => (prev === "0" ? key : prev + key));
+      setter((prev) => (prev === "0" ? key : prev + key));
     }
   }
 
@@ -515,18 +517,15 @@ export function QuickEntryForm({
               </span>
             </div>
           </button>
-          {kind === "TRANSFER" && (
+          {kind === "TRANSFER" && !enableFee && (
             <button
               type="button"
               onClick={() => {
-                setEnableFee((v) => !v);
-                setActiveDock("none");
+                setEnableFee(true);
+                setFeeAmount("");
+                setActiveDock("fee");
               }}
-              className={`shrink-0 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
-                enableFee
-                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
-                  : "border-[var(--border)] text-[var(--text-secondary)]"
-              }`}
+              className="shrink-0 rounded-md border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               手續費
             </button>
@@ -534,20 +533,38 @@ export function QuickEntryForm({
         </div>
 
         {kind === "TRANSFER" && enableFee && (
-          <div className="flex flex-col gap-2 border-b border-[var(--border)] py-2 text-xs">
+          <div
+            className={`flex flex-col gap-2 border-b py-2 text-sm ${
+              activeDock === "fee"
+                ? "border-[var(--accent)]"
+                : "border-[var(--border)]"
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="w-14 shrink-0 text-[var(--text-secondary)]">
-                手續費
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={feeAmount}
-                onFocus={() => setActiveDock("none")}
-                onChange={(e) => setFeeAmount(e.target.value)}
-                placeholder="15"
-                className="tabular-nums flex-1 bg-transparent text-right font-semibold outline-none"
-              />
+              <button
+                type="button"
+                onClick={() => setActiveDock("fee")}
+                className="flex flex-1 items-center text-left"
+              >
+                <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+                  手續費
+                </span>
+                <span className="tabular-nums font-semibold">
+                  {feeAmount || "0"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEnableFee(false);
+                  setFeeAmount("");
+                  if (activeDock === "fee") setActiveDock("amount");
+                }}
+                aria-label="取消手續費"
+                className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
             <div className="flex flex-wrap gap-1.5 pl-14">
               {accounts
@@ -557,7 +574,7 @@ export function QuickEntryForm({
                     key={a.id}
                     type="button"
                     onClick={() => setFeeExpenseId(a.id)}
-                    className={`rounded-md border px-2 py-1 text-[11px] ${
+                    className={`rounded-md border px-2 py-0.5 text-[11px] ${
                       feeExpenseId === a.id
                         ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
                         : "border-[var(--border)] text-[var(--text-secondary)]"
@@ -836,7 +853,9 @@ export function QuickEntryForm({
             <span>
               {activeDock === "amount"
                 ? "金額"
-                : activeDock === "date"
+                : activeDock === "fee"
+                  ? "手續費"
+                  : activeDock === "date"
                   ? "選擇日期"
                   : activeDock === "category"
                     ? "類別"
@@ -889,7 +908,7 @@ export function QuickEntryForm({
           </div>
 
           {/* Dock 1: Calculator Keypad + Currency Pills */}
-          {activeDock === "amount" && (
+          {(activeDock === "amount" || activeDock === "fee") && (
             <div>
               <div className="flex overflow-x-auto border-b border-[var(--border)]">
                 {CURRENCY_PILLS.map((c) => (
