@@ -80,39 +80,39 @@ export default function ReceivablesPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      setMessage(data.error ?? "沖銷失敗");
+      setMessage(data.error ?? "結清失敗");
       return;
     }
     setSelectedIds(new Set());
-    setMessage(`已成功沖銷 ${data.settledCount} 筆，共 NT$ ${data.totalAmount.toLocaleString()}`);
+    setMessage(`已結清 ${data.settledCount} 筆，共 ${data.totalAmount.toLocaleString()} 元`);
     load();
   }
 
   return (
-    <AppShell title="AR 代墊沖銷看板">
-      <div className="flex flex-col gap-4">
+    <AppShell title="代墊款">
+      <div className="flex flex-col gap-3">
         {message && (
-          <div className="rounded-xl bg-[var(--status-success)]/15 px-3 py-2 text-xs font-medium text-[var(--status-success)]">
+          <div className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium text-[var(--status-success)]">
             {message}
           </div>
         )}
 
         {groups.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
-            目前沒有未結清的代墊款紀錄。
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
+            目前沒有尚未收回的代墊款
           </div>
         ) : (
           groups.map((group) => (
             <section
               key={group.counterpartyId}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+              className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
             >
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-base font-semibold">
+              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2">
+                <span className="text-sm font-semibold">
                   {group.counterpartyName}
-                </h2>
-                <span className="tabular-nums text-sm font-semibold text-[var(--status-warning)]">
-                  未結 NT$ {group.totalOpenAmount.toLocaleString()}
+                </span>
+                <span className="tabular-nums text-xs font-semibold text-[var(--status-warning)]">
+                  待收 {group.totalOpenAmount.toLocaleString()}
                 </span>
               </div>
 
@@ -120,7 +120,7 @@ export default function ReceivablesPage() {
                 {group.items.map((item) => (
                   <label
                     key={item.arRecordId}
-                    className="flex cursor-pointer items-center justify-between py-2.5 text-sm"
+                    className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 text-sm"
                   >
                     <div className="flex items-center gap-2.5">
                       <input
@@ -137,7 +137,7 @@ export default function ReceivablesPage() {
                       </div>
                     </div>
                     <span className="tabular-nums font-medium">
-                      NT$ {item.originalAmount.toLocaleString()}
+                      {item.originalAmount.toLocaleString()}
                     </span>
                   </label>
                 ))}
@@ -147,25 +147,25 @@ export default function ReceivablesPage() {
         )}
 
         {selectedIds.size > 0 && (
-          <div className="sticky bottom-20 flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between">
+          <div className="sticky bottom-20 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between">
             <select
               value={targetAccountId}
               onChange={(e) => setTargetAccountId(e.target.value)}
-              className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium"
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium"
             >
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  收款至：{a.name}
+                  入帳至：{a.name}
                 </option>
               ))}
             </select>
             <button
               type="button"
               onClick={settleSelected}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--status-success)] px-4 py-2.5 text-xs font-semibold text-white"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
             >
               <CheckCircle2 className="h-4 w-4" />
-              確認收款沖銷（NT$ {selectedTotal.toLocaleString()}）
+              標記已收款（{selectedTotal.toLocaleString()}）
             </button>
           </div>
         )}

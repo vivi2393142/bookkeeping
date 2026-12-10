@@ -29,6 +29,7 @@ export default function ReviewPage() {
   const [edits, setEdits] = React.useState<
     Record<string, { debitId: string; creditId: string; remember: boolean }>
   >({});
+  const swipeStartX = React.useRef<Record<string, number>>({});
 
   const load = React.useCallback(async () => {
     const [revRes, accRes] = await Promise.all([
@@ -82,18 +83,24 @@ export default function ReviewPage() {
   }
 
   return (
-    <AppShell title="待審核箱">
-      <div className="flex flex-col gap-4">
+    <AppShell title="待確認">
+      <div className="flex flex-col gap-3">
+        {items.length > 0 && (
+          <p className="text-xs text-[var(--text-secondary)]">
+            提示：向右滑動卡片或點擊「確認入帳」即可記進帳本。
+          </p>
+        )}
+
         {items.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
-            目前沒有待審核交易，所有帳目皆已確認入帳。
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
+            目前沒有待確認的紀錄
           </div>
         ) : (
           items.map((item) => {
             const amount =
               item.entries.find((e) => e.baseAmountMinor > 0)?.baseAmountMinor ??
               0;
-            let meta: { raw_text?: string; reasoning?: string; confidence_score?: number } = {};
+            let meta: { raw_text?: string; reasoning?: string } = {};
             try {
               if (item.rawPayload) meta = JSON.parse(item.rawPayload);
             } catch {}
@@ -107,7 +114,18 @@ export default function ReviewPage() {
             return (
               <div
                 key={item.id}
-                className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+                onTouchStart={(e) => {
+                  const x = e.touches[0]?.clientX;
+                  if (x !== undefined) swipeStartX.current[item.id] = x;
+                }}
+                onTouchEnd={(e) => {
+                  const start = swipeStartX.current[item.id];
+                  const end = e.changedTouches[0]?.clientX;
+                  if (start !== undefined && end !== undefined && end - start > 90) {
+                    approve(item);
+                  }
+                }}
+                className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
               >
                 <div className="flex items-start justify-between">
                   <div>
@@ -117,14 +135,14 @@ export default function ReviewPage() {
                     </p>
                   </div>
                   <span className="tabular-nums text-base font-semibold">
-                    NT$ {amount.toLocaleString()}
+                    {amount.toLocaleString()}
                   </span>
                 </div>
 
                 {meta.raw_text && (
-                  <pre className="whitespace-pre-wrap rounded-xl bg-[var(--surface-subtle)] p-2.5 font-mono text-xs text-[var(--text-secondary)]">
+                  <p className="rounded-lg bg-[var(--surface-subtle)] px-2.5 py-2 text-xs text-[var(--text-secondary)]">
                     {meta.raw_text}
-                  </pre>
+                  </p>
                 )}
 
                 {meta.reasoning && (
@@ -142,11 +160,11 @@ export default function ReviewPage() {
                         [item.id]: { ...edit, debitId: e.target.value },
                       })
                     }
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
                   >
                     {expenseAccounts.map((a) => (
                       <option key={a.id} value={a.id}>
-                        科目：{a.name}
+                        分類：{a.name}
                       </option>
                     ))}
                   </select>
@@ -159,11 +177,11 @@ export default function ReviewPage() {
                         [item.id]: { ...edit, creditId: e.target.value },
                       })
                     }
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
                   >
                     {paymentAccounts.map((a) => (
                       <option key={a.id} value={a.id}>
-                        付款：{a.name}
+                        帳戶：{a.name}
                       </option>
                     ))}
                   </select>
@@ -182,16 +200,16 @@ export default function ReviewPage() {
                       }
                       className="accent-[var(--accent)]"
                     />
-                    記住此商家規則
+                    記住這家店
                   </label>
 
                   <button
                     type="button"
                     onClick={() => approve(item)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--status-success)] px-4 py-2 text-xs font-semibold text-white"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-foreground)]"
                   >
                     <Check className="h-3.5 w-3.5" />
-                    核准入帳
+                    確認入帳
                   </button>
                 </div>
               </div>

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { desc, eq, like, or } from "drizzle-orm";
+import { and, desc, eq, gte, like, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -42,19 +42,31 @@ export async function GET(req: Request) {
   await ensureDefaultAccounts();
   const url = new URL(req.url);
   const query = url.searchParams.get("q")?.trim() ?? "";
-  const limit = Math.min(200, Math.max(10, Number(url.searchParams.get("limit") ?? 50)));
+  const month = url.searchParams.get("month")?.trim() ?? ""; // YYYY-MM
+  const limit = Math.min(500, Math.max(10, Number(url.searchParams.get("limit") ?? 100)));
+
+  const conditions = [];
+  if (query) {
+    conditions.push(
+      or(
+        like(transactions.description, `%${query}%`),
+        like(transactions.memo, `%${query}%`)
+      )
+    );
+  }
+  if (/^\d{4}-\d{2}$/.test(month)) {
+    const [y, m] = month.split("-").map(Number);
+    const start = new Date(Date.UTC(y!, m! - 1, 1)).toISOString();
+    const end = new Date(Date.UTC(y!, m!, 1)).toISOString();
+    conditions.push(
+      and(gte(transactions.postedAt, start), lt(transactions.postedAt, end))
+    );
+  }
 
   const txList = await db
     .select()
     .from(transactions)
-    .where(
-      query
-        ? or(
-            like(transactions.description, `%${query}%`),
-            like(transactions.memo, `%${query}%`)
-          )
-        : undefined
-    )
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(transactions.postedAt))
     .limit(limit);
 
