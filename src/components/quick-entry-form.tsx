@@ -113,33 +113,87 @@ function evaluateCalcExpression(expr: string): string {
   }
 }
 
+export interface InitialTransactionDTO {
+  id: string;
+  postedAt: string;
+  description: string;
+  memo: string | null;
+  entries: Array<{
+    accountId: string;
+    accountType: string;
+    baseAmountMinor: number;
+  }>;
+}
+
 export function QuickEntryForm({
   onSuccess,
   editTransactionId,
+  initialAccounts,
+  initialRates,
+  initialTransaction,
 }: {
   onSuccess?: () => void;
   editTransactionId?: string;
+  initialAccounts?: AccountOption[];
+  initialRates?: ExchangeRateOption[];
+  initialTransaction?: InitialTransactionDTO;
 }) {
   const router = useRouter();
   const isEditing = Boolean(editTransactionId);
 
+  const initialKind: "EXPENSE" | "INCOME" | "TRANSFER" = (() => {
+    if (!initialTransaction) return "EXPENSE";
+    if (initialTransaction.entries.some((e) => e.accountType === "EXPENSE"))
+      return "EXPENSE";
+    if (initialTransaction.entries.some((e) => e.accountType === "INCOME"))
+      return "INCOME";
+    return "TRANSFER";
+  })();
+
+  const initialDebitLeg = initialTransaction?.entries.find(
+    (e) => e.baseAmountMinor > 0
+  );
+  const initialCreditLeg = initialTransaction?.entries.find(
+    (e) => e.baseAmountMinor < 0
+  );
+
   const [kind, setKind] = React.useState<"EXPENSE" | "INCOME" | "TRANSFER">(
-    "EXPENSE"
+    initialKind
   );
-  const [activeDock, setActiveDock] = React.useState<ActiveDock>("amount");
-
-  const [selectedDate, setSelectedDate] = React.useState<Date>(
-    () => new Date()
+  const [activeDock, setActiveDock] = React.useState<ActiveDock>(
+    initialTransaction ? "none" : "amount"
   );
-  const [calYear, setCalYear] = React.useState(() => new Date().getFullYear());
-  const [calMonth, setCalMonth] = React.useState(() => new Date().getMonth());
 
-  const [expr, setExpr] = React.useState("");
+  const [selectedDate, setSelectedDate] = React.useState<Date>(() =>
+    initialTransaction ? new Date(initialTransaction.postedAt) : new Date()
+  );
+  const [calYear, setCalYear] = React.useState(() =>
+    (initialTransaction ? new Date(initialTransaction.postedAt) : new Date()).getFullYear()
+  );
+  const [calMonth, setCalMonth] = React.useState(() =>
+    (initialTransaction ? new Date(initialTransaction.postedAt) : new Date()).getMonth()
+  );
+
+  const [expr, setExpr] = React.useState(() =>
+    initialDebitLeg ? String(initialDebitLeg.baseAmountMinor) : ""
+  );
   const [currency, setCurrency] = React.useState("TWD");
   const [baseAmountTwd, setBaseAmountTwd] = React.useState("");
 
-  const [fromAccountId, setFromAccountId] = React.useState("");
-  const [toAccountId, setToAccountId] = React.useState("");
+  const [fromAccountId, setFromAccountId] = React.useState(() => {
+    if (initialCreditLeg) return initialCreditLeg.accountId;
+    const def = (initialAccounts ?? []).find(
+      (a) =>
+        (a.type === "ASSET" && a.subtype !== "RECEIVABLE") ||
+        a.type === "LIABILITY"
+    );
+    return def?.id ?? "";
+  });
+  const [toAccountId, setToAccountId] = React.useState(() => {
+    if (initialDebitLeg) return initialDebitLeg.accountId;
+    const def = (initialAccounts ?? []).find((a) => a.type === "EXPENSE");
+    return def?.id ?? "";
+  });
   const [expandedCatParentId, setExpandedCatParentId] = React.useState<
     string | null
   >(null);
@@ -148,22 +202,40 @@ export function QuickEntryForm({
     "CASH"
   );
 
-  const [description, setDescription] = React.useState("");
-  const [memo, setMemo] = React.useState("");
+  const [description, setDescription] = React.useState(
+    () => initialTransaction?.description ?? ""
+  );
+  const [memo, setMemo] = React.useState(
+    () => initialTransaction?.memo ?? ""
+  );
   const [enableFee, setEnableFee] = React.useState(false);
   const [feeAmount, setFeeAmount] = React.useState("15");
-  const [feeExpenseId, setFeeExpenseId] = React.useState("");
+  const [feeExpenseId, setFeeExpenseId] = React.useState(() => {
+    const list = initialAccounts ?? [];
+    const found =
+      list.find((a) => a.type === "EXPENSE" && a.name.includes("手續費")) ??
+      list.find((a) => a.type === "EXPENSE" && a.name === "其他") ??
+      list.find((a) => a.type === "EXPENSE");
+    return found?.id ?? "";
+  });
   const [enableAr, setEnableAr] = React.useState(false);
   const [arSplits, setArSplits] = React.useState<ArSplitDraft[]>([
     { counterpartyName: "", amountTwd: "" },
   ]);
 
-  const [accounts, setAccounts] = React.useState<AccountOption[]>([]);
-  const [rates, setRates] = React.useState<ExchangeRateOption[]>([]);
+  const [accounts, setAccounts] = React.useState<AccountOption[]>(
+    () => initialAccounts ?? []
+  );
+  const [rates, setRates] = React.useState<ExchangeRateOption[]>(
+    () => initialRates ?? []
+  );
   const [submitting, setSubmitting] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
 
   React.useEffect(() => {
+    if (initialAccounts && (!editTransactionId || initialTransaction)) {
+      return;
+    }
     Promise.all([
       fetch("/api/v1/accounts").then((r) => r.json()),
       fetch("/api/v1/exchange-rates").then((r) => r.json()),
@@ -234,7 +306,7 @@ export function QuickEntryForm({
         if (defaultFeeExp) setFeeExpenseId(defaultFeeExp.id);
       })
       .catch(() => {});
-  }, [editTransactionId]);
+  }, [editTransactionId, initialAccounts, initialTransaction]);
 
   React.useEffect(() => {
     if (accounts.length === 0 || isEditing) return;
