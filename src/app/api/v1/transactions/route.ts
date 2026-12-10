@@ -33,6 +33,12 @@ const ManualTransactionSchema = z.object({
       })
     )
     .optional(),
+  transferFee: z
+    .object({
+      amount: z.number().int().positive(),
+      expenseAccountId: z.string().min(1).optional(),
+    })
+    .optional(),
 });
 
 export async function GET(req: Request) {
@@ -253,7 +259,53 @@ export async function POST(req: Request) {
       entries,
     });
 
-    return NextResponse.json(result, { status: 201 });
+    // If TRANSFER includes a fee, record a separate balanced Expense transaction
+    let feeTransactionId: string | null = null;
+    if (d.kind === "TRANSFER" && d.transferFee && d.transferFee.amount > 0) {
+      let feeExpenseId = d.transferFee.expenseAccountId;
+      if (!feeExpenseId) {
+        const expAccs = await db
+          .select()
+          .from(accounts)
+          .where(eq(accounts.type, "EXPENSE"));
+        feeExpenseId =
+          expAccs.find((a) => a.name.includes("手續費"))?.id ??
+          expAccs.find((a) => a.name === "其他")?.id ??
+          expAccs[0]?.id;
+      }
+
+      if (feeExpenseId) {
+        const feeRes = await recordTransaction({
+          postedAt,
+          description: `手續費（${d.description}）`,
+          memo: d.memo ?? null,
+          status: "POSTED",
+          source: "MANUAL",
+          entries: [
+            {
+              accountId: feeExpenseId,
+              amount: d.transferFee.amount,
+              currency: "TWD",
+              exchangeRateScaled: FX_RATE_SCALE,
+              baseAmountMinor: d.transferFee.amount,
+            },
+            {
+              accountId: d.fromAccountId,
+              amount: -d.transferFee.amount,
+              currency: "TWD",
+              exchangeRateScaled: FX_RATE_SCALE,
+              baseAmountMinor: -d.transferFee.amount,
+            },
+          ],
+        });
+        feeTransactionId = feeRes.transactionId;
+      }
+    }
+
+    return NextResponse.json(
+      { ...result, feeTransactionId },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to create transaction" },

@@ -143,6 +143,9 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
 
   const [description, setDescription] = React.useState("");
   const [memo, setMemo] = React.useState("");
+  const [enableFee, setEnableFee] = React.useState(false);
+  const [feeAmount, setFeeAmount] = React.useState("15");
+  const [feeExpenseId, setFeeExpenseId] = React.useState("");
   const [enableAr, setEnableAr] = React.useState(false);
   const [arSplits, setArSplits] = React.useState<ArSplitDraft[]>([
     { counterpartyName: "", amountTwd: "" },
@@ -173,6 +176,11 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
         const exp = list.find((a) => a.type === "EXPENSE");
         if (cashOrBank) setFromAccountId(cashOrBank.id);
         if (exp) setToAccountId(exp.id);
+        const defaultFeeExp =
+          list.find((a) => a.type === "EXPENSE" && a.name.includes("手續費")) ??
+          list.find((a) => a.type === "EXPENSE" && a.name === "其他") ??
+          exp;
+        if (defaultFeeExp) setFeeExpenseId(defaultFeeExp.id);
       })
       .catch(() => {});
   }, []);
@@ -282,6 +290,13 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
         currency === "TWD" ? undefined : Math.round(Number(baseAmountTwd || evaluated)),
       fromAccountId,
       toAccountId,
+      transferFee:
+        kind === "TRANSFER" && enableFee && Number(feeAmount) > 0
+          ? {
+              amount: Math.round(Number(feeAmount)),
+              expenseAccountId: feeExpenseId || undefined,
+            }
+          : undefined,
       arSplits:
         kind === "EXPENSE" && enableAr
           ? arSplits
@@ -400,27 +415,77 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
         </button>
 
         {/* Amount */}
-        <button
-          type="button"
-          onClick={() => setActiveDock("amount")}
-          className={`flex w-full items-center justify-between border-b py-2.5 text-left text-sm ${
+        <div
+          className={`flex w-full items-center justify-between border-b py-2.5 text-sm ${
             activeDock === "amount"
               ? "border-[var(--accent)]"
               : "border-[var(--border)]"
           }`}
         >
-          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
-            金額
-          </span>
-          <div className="flex flex-1 items-baseline justify-between gap-2">
-            <span className="tabular-nums text-base font-semibold">
-              {expr || "0"}
+          <button
+            type="button"
+            onClick={() => setActiveDock("amount")}
+            className="flex flex-1 items-center text-left"
+          >
+            <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              金額
             </span>
-            <span className="text-xs text-[var(--text-secondary)]">
-              {currency}
+            <div className="flex flex-1 items-baseline justify-between gap-2 pr-2">
+              <span className="tabular-nums text-base font-semibold">
+                {expr || "0"}
+              </span>
+              <span className="text-xs text-[var(--text-secondary)]">
+                {currency}
+              </span>
+            </div>
+          </button>
+          {kind === "TRANSFER" && (
+            <button
+              type="button"
+              onClick={() => {
+                setEnableFee((v) => !v);
+                setActiveDock("none");
+              }}
+              className={`shrink-0 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+                enableFee
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                  : "border-[var(--border)] text-[var(--text-secondary)]"
+              }`}
+            >
+              手續費
+            </button>
+          )}
+        </div>
+
+        {kind === "TRANSFER" && enableFee && (
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] py-2 text-xs">
+            <span className="w-14 shrink-0 text-[var(--text-secondary)]">
+              手續費
             </span>
+            <input
+              type="number"
+              inputMode="numeric"
+              value={feeAmount}
+              onFocus={() => setActiveDock("none")}
+              onChange={(e) => setFeeAmount(e.target.value)}
+              placeholder="15"
+              className="tabular-nums w-20 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-right font-medium"
+            />
+            <select
+              value={feeExpenseId}
+              onChange={(e) => setFeeExpenseId(e.target.value)}
+              className="flex-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-xs"
+            >
+              {accounts
+                .filter((a) => a.type === "EXPENSE")
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+            </select>
           </div>
-        </button>
+        )}
 
         {currency !== "TWD" && (
           <div className="flex items-center justify-between border-b border-[var(--border)] py-2 text-xs">
