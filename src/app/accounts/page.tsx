@@ -1,5 +1,6 @@
 import { getSessionUser } from "@/lib/auth";
 import { ensureDefaultAccounts } from "@/lib/db/seed";
+import { getAccountsWithCycles } from "@/lib/ledger/queries";
 import { AccountsManager } from "@/components/accounts-manager";
 
 export const dynamic = "force-dynamic";
@@ -9,5 +10,6 @@ export default async function AccountsPage() {
   if (!user) return null;
 
   await ensureDefaultAccounts();
-  return <AccountsManager />;
+  const initialAccounts = await getAccountsWithCycles();
+  return <AccountsManager initialAccounts={initialAccounts} />;
 }

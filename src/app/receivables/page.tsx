@@ -1,180 +1,20 @@
-"use client";
+import { getSessionUser } from "@/lib/auth";
+import { ensureDefaultAccounts } from "@/lib/db/seed";
+import { getOpenArByCounterparty } from "@/lib/ledger/ar-service";
+import { getAccountsWithCycles } from "@/lib/ledger/queries";
+import { ReceivablesView } from "@/components/receivables-view";
 
-import * as React from "react";
-import { CheckCircle2 } from "lucide-react";
-import { AppShell } from "@/components/app-shell";
+export const dynamic = "force-dynamic";
 
-interface OpenArItem {
-  arRecordId: string;
-  description: string;
-  postedAt: string;
-  originalAmount: number;
-}
+export default async function ReceivablesPage() {
+  const user = await getSessionUser();
+  if (!user) return null;
 
-interface ArGroup {
-  counterpartyId: string;
-  counterpartyName: string;
-  totalOpenAmount: number;
-  items: OpenArItem[];
-}
+  await ensureDefaultAccounts();
+  const [groups, accs] = await Promise.all([
+    getOpenArByCounterparty(),
+    getAccountsWithCycles(),
+  ]);
 
-interface AccountOption {
-  id: string;
-  name: string;
-  type: string;
-  subtype: string | null;
-}
-
-export default function ReceivablesPage() {
-  const [groups, setGroups] = React.useState<ArGroup[]>([]);
-  const [accounts, setAccounts] = React.useState<AccountOption[]>([]);
-  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
-  const [targetAccountId, setTargetAccountId] = React.useState("");
-  const [message, setMessage] = React.useState<string | null>(null);
-
-  const load = React.useCallback(async () => {
-    const [arRes, accRes] = await Promise.all([
-      fetch("/api/v1/receivables"),
-      fetch("/api/v1/accounts"),
-    ]);
-    const arData = await arRes.json();
-    const accData = await accRes.json();
-    setGroups(arData.groups ?? []);
-
-    const accs = ((accData.accounts ?? []) as AccountOption[]).filter(
-      (a) =>
-        a.type === "ASSET" &&
-        a.subtype !== "RECEIVABLE" &&
-        a.subtype !== "INVESTMENT"
-    );
-    setAccounts(accs);
-    if (accs[0]) setTargetAccountId(accs[0].id);
-  }, []);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
-
-  function toggleItem(id: string) {
-    const next = new Set(selectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelectedIds(next);
-  }
-
-  const selectedTotal = groups
-    .flatMap((g) => g.items)
-    .filter((i) => selectedIds.has(i.arRecordId))
-    .reduce((s, i) => s + i.originalAmount, 0);
-
-  async function settleSelected() {
-    if (selectedIds.size === 0 || !targetAccountId) return;
-    setMessage(null);
-    const res = await fetch("/api/v1/receivables", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        arIds: Array.from(selectedIds),
-        targetAccountId,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setMessage(data.error ?? "結清失敗");
-      return;
-    }
-    setSelectedIds(new Set());
-    setMessage(`已結清 ${data.settledCount} 筆，共 ${data.totalAmount.toLocaleString()} 元`);
-    load();
-  }
-
-  return (
-    <AppShell title="應收應付">
-      <div className="flex flex-col gap-3">
-        {message && (
-          <div className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium text-[var(--status-success)]">
-            {message}
-          </div>
-        )}
-
-        {groups.length === 0 ? (
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
-            目前沒有尚未收回的代墊款
-          </div>
-        ) : (
-          groups.map((group) => (
-            <section
-              key={group.counterpartyId}
-              className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
-            >
-              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2">
-                <span className="text-sm font-semibold">
-                  {group.counterpartyName}
-                </span>
-                <span className="tabular-nums text-xs font-semibold text-[var(--status-warning)]">
-                  待收 {group.totalOpenAmount.toLocaleString()}
-                </span>
-              </div>
-
-              <div className="divide-y divide-[var(--border)]">
-                {group.items.map((item) => (
-                  <label
-                    key={item.arRecordId}
-                    className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 text-sm"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(item.arRecordId)}
-                        onChange={() => toggleItem(item.arRecordId)}
-                        className="h-4 w-4 accent-[var(--accent)]"
-                      />
-                      <div>
-                        <p className="font-medium">{item.description}</p>
-                        <p className="tabular-nums text-xs text-[var(--text-secondary)]">
-                          {item.postedAt.slice(0, 10)}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="tabular-nums font-medium">
-                      {item.originalAmount.toLocaleString()}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </section>
-          ))
-        )}
-
-        {selectedIds.size > 0 && (
-          <div className="sticky bottom-20 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg">
-            <div className="flex flex-wrap gap-1.5">
-              {accounts.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => setTargetAccountId(a.id)}
-                  className={`rounded-md border px-2.5 py-1 text-xs ${
-                    targetAccountId === a.id
-                      ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
-                      : "border-[var(--border)] text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {a.name}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={settleSelected}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              標記已收款（{selectedTotal.toLocaleString()}）
-            </button>
-          </div>
-        )}
-      </div>
-    </AppShell>
-  );
+  return <ReceivablesView initialGroups={groups} initialAccounts={accs} />;
 }

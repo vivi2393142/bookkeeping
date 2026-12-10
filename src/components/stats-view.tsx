@@ -1,0 +1,285 @@
+"use client";
+
+import * as React from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+
+interface SubCatStat {
+  id: string;
+  name: string;
+  amount: number;
+}
+
+export interface CatStat {
+  id: string;
+  name: string;
+  amount: number;
+  percent: number;
+  children: SubCatStat[];
+}
+
+export interface InitialStatsData {
+  period: string;
+  label: string;
+  totalIncome: number;
+  totalExpense: number;
+  breakdown: CatStat[];
+}
+
+const CHART_COLORS = [
+  "#c94156",
+  "#e07a5f",
+  "#d4a373",
+  "#689f7d",
+  "#4ea877",
+  "#577590",
+  "#8e8d96",
+];
+
+function shiftRefDate(refDate: string, period: string, delta: number): string {
+  const d = new Date(refDate);
+  if (period === "week") {
+    d.setUTCDate(d.getUTCDate() + delta * 7);
+  } else if (period === "month") {
+    d.setUTCMonth(d.getUTCMonth() + delta);
+  } else if (period === "year") {
+    d.setUTCFullYear(d.getUTCFullYear() + delta);
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+export function StatsView({
+  initialData,
+  initialRefDate,
+}: {
+  initialData: InitialStatsData;
+  initialRefDate: string;
+}) {
+  const [period, setPeriod] = React.useState<"week" | "month" | "year" | "all">("month");
+  const [txType, setTxType] = React.useState<"EXPENSE" | "INCOME">("EXPENSE");
+  const [refDate, setRefDate] = React.useState(initialRefDate);
+  const [label, setLabel] = React.useState(initialData.label);
+  const [totalIncome, setTotalIncome] = React.useState(initialData.totalIncome);
+  const [totalExpense, setTotalExpense] = React.useState(initialData.totalExpense);
+  const [breakdown, setBreakdown] = React.useState<CatStat[]>(initialData.breakdown);
+  const [expandedId, setExpandedId] = React.useState<string | null>(null);
+  const hasHydrated = React.useRef(true);
+
+  const load = React.useCallback(async () => {
+    const res = await fetch(
+      `/api/v1/stats?period=${period}&ref=${refDate}&type=${txType}`
+    );
+    const data = await res.json();
+    setLabel(data.label ?? "");
+    setTotalIncome(data.totalIncome ?? 0);
+    setTotalExpense(data.totalExpense ?? 0);
+    setBreakdown(data.breakdown ?? []);
+  }, [period, refDate, txType]);
+
+  React.useEffect(() => {
+    if (
+      hasHydrated.current &&
+      period === "month" &&
+      txType === "EXPENSE" &&
+      refDate === initialRefDate
+    ) {
+      hasHydrated.current = false;
+      return;
+    }
+    load();
+  }, [load, period, txType, refDate, initialRefDate]);
+
+  const totalTarget = txType === "EXPENSE" ? totalExpense : totalIncome;
+
+  let cumulative = 0;
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+
+  return (
+    <AppShell title="統計">
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
+          {(
+            [
+              ["week", "週"],
+              ["month", "月"],
+              ["year", "年"],
+              ["all", "全部"],
+            ] as const
+          ).map(([val, text]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setPeriod(val)}
+              className={`rounded-lg py-1.5 text-xs font-medium ${
+                period === val
+                  ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs"
+                  : "text-[var(--text-secondary)]"
+              }`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+
+        {period !== "all" && (
+          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => setRefDate((r) => shiftRefDate(r, period, -1))}
+              className="p-1.5 text-[var(--text-secondary)]"
+              aria-label="上一區間"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="tabular-nums text-sm font-semibold">{label}</span>
+            <button
+              type="button"
+              onClick={() => setRefDate((r) => shiftRefDate(r, period, 1))}
+              className="p-1.5 text-[var(--text-secondary)]"
+              aria-label="下一區間"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <button
+            type="button"
+            onClick={() => setTxType("INCOME")}
+            className={`py-2.5 text-xs font-semibold ${
+              txType === "INCOME"
+                ? "border-b-2 border-[var(--status-success)] text-[var(--status-success)]"
+                : "text-[var(--text-secondary)]"
+            }`}
+          >
+            收入 $ {totalIncome.toLocaleString()}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTxType("EXPENSE")}
+            className={`py-2.5 text-xs font-semibold ${
+              txType === "EXPENSE"
+                ? "border-b-2 border-[var(--status-alert)] text-[var(--status-alert)]"
+                : "text-[var(--text-secondary)]"
+            }`}
+          >
+            支出 $ {totalExpense.toLocaleString()}
+          </button>
+        </div>
+
+        {breakdown.length === 0 ? (
+          <p className="py-12 text-center text-xs text-[var(--text-secondary)]">
+            此區間無資料
+          </p>
+        ) : (
+          <>
+            <div className="flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] py-5">
+              <svg width="160" height="160" viewBox="0 0 160 160">
+                <circle
+                  cx="80"
+                  cy="80"
+                  r={radius}
+                  fill="none"
+                  stroke="var(--surface-subtle)"
+                  strokeWidth="24"
+                />
+                {breakdown.map((item, idx) => {
+                  const fraction =
+                    totalTarget > 0 ? item.amount / totalTarget : 0;
+                  const dash = fraction * circumference;
+                  const offset = -cumulative * circumference;
+                  cumulative += fraction;
+                  return (
+                    <circle
+                      key={item.id}
+                      cx="80"
+                      cy="80"
+                      r={radius}
+                      fill="none"
+                      stroke={CHART_COLORS[idx % CHART_COLORS.length]}
+                      strokeWidth="24"
+                      strokeDasharray={`${dash} ${circumference - dash}`}
+                      strokeDashoffset={offset}
+                      transform="rotate(-90 80 80)"
+                    />
+                  );
+                })}
+                <text
+                  x="80"
+                  y="76"
+                  textAnchor="middle"
+                  className="fill-[var(--text-secondary)] text-[10px]"
+                >
+                  {txType === "EXPENSE" ? "總支出" : "總收入"}
+                </text>
+                <text
+                  x="80"
+                  y="96"
+                  textAnchor="middle"
+                  className="tabular-nums fill-[var(--text-primary)] text-xs font-semibold"
+                >
+                  $ {totalTarget.toLocaleString()}
+                </text>
+              </svg>
+            </div>
+
+            <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+              <div className="divide-y divide-[var(--border)]">
+                {breakdown.map((cat, idx) => {
+                  const isExp = expandedId === cat.id;
+                  const color = CHART_COLORS[idx % CHART_COLORS.length];
+                  return (
+                    <div key={cat.id}>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId(isExp ? null : cat.id)}
+                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-sm hover:bg-[var(--surface-subtle)]"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className="tabular-nums inline-block w-11 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold text-white"
+                            style={{ backgroundColor: color }}
+                          >
+                            {cat.percent.toFixed(0)}%
+                          </span>
+                          <span className="font-medium">{cat.name}</span>
+                          {cat.children.length > 0 &&
+                            (isExp ? (
+                              <ChevronUp className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                            ))}
+                        </div>
+                        <span className="tabular-nums font-semibold">
+                          $ {cat.amount.toLocaleString()}
+                        </span>
+                      </button>
+
+                      {isExp && cat.children.length > 0 && (
+                        <div className="divide-y divide-[var(--border)] bg-[var(--surface-subtle)] px-4">
+                          {cat.children.map((sub) => (
+                            <div
+                              key={sub.id}
+                              className="flex items-center justify-between py-2 text-xs text-[var(--text-secondary)]"
+                            >
+                              <span>{sub.name}</span>
+                              <span className="tabular-nums">
+                                $ {sub.amount.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </AppShell>
+  );
+}

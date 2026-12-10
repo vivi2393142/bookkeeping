@@ -68,15 +68,24 @@ const SUBTYPE_OPTIONS = [
 
 const CURRENCIES = ["TWD", "USD", "JPY", "GBP", "EUR", "HKD"] as const;
 
-export function AccountsManager() {
-  const [accounts, setAccounts] = React.useState<AccountRow[]>([]);
+export function AccountsManager({
+  initialAccounts,
+}: {
+  initialAccounts?: AccountRow[];
+} = {}) {
+  const allInit = (initialAccounts ?? []).filter(
+    (a) => a.type === "ASSET" || a.type === "LIABILITY"
+  );
+  const [accounts, setAccounts] = React.useState<AccountRow[]>(() =>
+    allInit.filter((a) => !a.isArchived)
+  );
   const [archivedAccounts, setArchivedAccounts] = React.useState<AccountRow[]>(
-    []
+    () => allInit.filter((a) => a.isArchived)
   );
   const [showArchived, setShowArchived] = React.useState(false);
   const [editMode, setEditMode] = React.useState(false);
   const [draggedId, setDraggedId] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const hasHydrated = React.useRef(Boolean(initialAccounts));
   const [message, setMessage] = React.useState<string | null>(null);
 
   // Add modal state
@@ -105,21 +114,20 @@ export function AccountsManager() {
   const [editAutoDebitOn, setEditAutoDebitOn] = React.useState(false);
 
   const load = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/v1/accounts");
-      const data = await res.json();
-      const allAssetLiab = ((data.accounts ?? []) as AccountRow[]).filter(
-        (a) => a.type === "ASSET" || a.type === "LIABILITY"
-      );
-      setAccounts(allAssetLiab.filter((a) => !a.isArchived));
-      setArchivedAccounts(allAssetLiab.filter((a) => a.isArchived));
-    } finally {
-      setLoading(false);
-    }
+    const res = await fetch("/api/v1/accounts");
+    const data = await res.json();
+    const allAssetLiab = ((data.accounts ?? []) as AccountRow[]).filter(
+      (a) => a.type === "ASSET" || a.type === "LIABILITY"
+    );
+    setAccounts(allAssetLiab.filter((a) => !a.isArchived));
+    setArchivedAccounts(allAssetLiab.filter((a) => a.isArchived));
   }, []);
 
   React.useEffect(() => {
+    if (hasHydrated.current) {
+      hasHydrated.current = false;
+      return;
+    }
     load();
   }, [load]);
 
@@ -364,12 +372,7 @@ export function AccountsManager() {
           </div>
         </div>
 
-        {loading ? (
-          <p className="py-10 text-center text-xs text-[var(--text-secondary)]">
-            載入中...
-          </p>
-        ) : (
-          Array.from(grouped.entries()).map(([subtype, list]) => {
+        {Array.from(grouped.entries()).map(([subtype, list]) => {
             const isCardGroup = subtype === "CREDIT_CARD";
             return (
               <section
@@ -523,8 +526,7 @@ export function AccountsManager() {
                 </div>
               </section>
             );
-          })
-        )}
+          })}
 
         {archivedAccounts.length > 0 && (
           <div className="flex flex-col gap-2">
