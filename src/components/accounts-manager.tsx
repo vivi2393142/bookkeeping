@@ -242,6 +242,10 @@ export function AccountsManager({
     });
     const data = await res.json();
     setEditing(null);
+    if (!res.ok) {
+      setMessage(data.error ?? "無法刪除帳戶");
+      return;
+    }
     setMessage(data.message ?? (data.deleted ? "已刪除帳戶" : "已封存帳戶"));
     load();
   }

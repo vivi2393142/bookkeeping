@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -35,6 +35,28 @@ export async function PATCH(
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
+
+  const targetRows = await db
+    .select()
+    .from(accounts)
+    .where(eq(accounts.id, id))
+    .limit(1);
+  const target = targetRows[0];
+
+  if (target?.subtype === "RECEIVABLE") {
+    const arCountRows = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(accounts)
+      .where(
+        and(eq(accounts.subtype, "RECEIVABLE"), eq(accounts.isArchived, false))
+      );
+    if (Number(arCountRows[0]?.count ?? 0) <= 1) {
+      return NextResponse.json(
+        { error: "系統至少需保留一個「應收應付款」帳戶，不可刪除或封存" },
+        { status: 400 }
+      );
+    }
+  }
   const body = await req.json();
   const parsed = UpdateAccountSchema.safeParse(body);
   if (!parsed.success) {
@@ -91,6 +113,28 @@ export async function DELETE(
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
+
+  const targetRows = await db
+    .select()
+    .from(accounts)
+    .where(eq(accounts.id, id))
+    .limit(1);
+  const target = targetRows[0];
+
+  if (target?.subtype === "RECEIVABLE") {
+    const arCountRows = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(accounts)
+      .where(
+        and(eq(accounts.subtype, "RECEIVABLE"), eq(accounts.isArchived, false))
+      );
+    if (Number(arCountRows[0]?.count ?? 0) <= 1) {
+      return NextResponse.json(
+        { error: "系統至少需保留一個「應收應付款」帳戶，不可刪除或封存" },
+        { status: 400 }
+      );
+    }
+  }
 
   const usage = await db
     .select({ count: sql<number>`COUNT(*)` })
