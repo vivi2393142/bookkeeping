@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-base: #f9f8f6;
+  --surface: #ffffff;
+  --surface-subtle: #f2efe9;
+  --border: #e8e4dc;
+  --text-primary: #1a1816;
+  --text-secondary: #6b665f;
+  --accent: #4a3b32;
+  --accent-foreground: #ffffff;
+  --status-success: #3f5e4d;
+  --status-warning: #9e6b34;
+  --status-alert: #8c3b34;
+}
+
+.dark {
+  --bg-base: #141311;
+  --surface: #1e1c19;
+  --surface-subtle: #282521;
+  --border: #36322c;
+  --text-primary: #f2efe9;
+  --text-secondary: #a39d93;
+  --accent: #d4b99e;
+  --accent-foreground: #1a1816;
+  --status-success: #689f7d;
+  --status-warning: #d49a56;
+  --status-alert: #d96b62;
+}
+
+html,
+body {
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
