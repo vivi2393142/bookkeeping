@@ -3,8 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  ArrowDown,
-  ArrowUp,
   ChevronLeft,
   ChevronRight,
   GripVertical,
@@ -33,6 +31,10 @@ export default function SettingsCategoriesPage() {
   const [newName, setNewName] = React.useState("");
   const [editMode, setEditMode] = React.useState(false);
   const [draggedId, setDraggedId] = React.useState<string | null>(null);
+  const rowsRef = React.useRef<CategoryRow[]>(rows);
+  React.useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
   const [msg, setMsg] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
@@ -99,27 +101,28 @@ export default function SettingsCategoriesPage() {
     });
   }
 
-  function moveItem(id: string, delta: -1 | 1) {
-    const idx = visibleList.findIndex((x) => x.id === id);
-    const targetIdx = idx + delta;
-    if (idx === -1 || targetIdx < 0 || targetIdx >= visibleList.length) return;
-    const next = [...visibleList];
-    const tmp = next[idx]!;
-    next[idx] = next[targetIdx]!;
-    next[targetIdx] = tmp;
-    persistVisibleOrder(next);
+  function swapItemsLive(sourceId: string, targetId: string) {
+    if (sourceId === targetId) return;
+    setRows((prev) => {
+      const fromIdx = prev.findIndex((x) => x.id === sourceId);
+      const toIdx = prev.findIndex((x) => x.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved!);
+      return next;
+    });
   }
 
-  function dropOnItem(targetId: string) {
-    if (!draggedId || draggedId === targetId) return;
-    const fromIdx = visibleList.findIndex((x) => x.id === draggedId);
-    const toIdx = visibleList.findIndex((x) => x.id === targetId);
-    if (fromIdx === -1 || toIdx === -1) return;
-    const next = [...visibleList];
-    const [moved] = next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, moved!);
+  async function finishDrag() {
+    if (!draggedId) return;
     setDraggedId(null);
-    persistVisibleOrder(next);
+    const currentVisible = rowsRef.current.filter((r) =>
+      selectedParent
+        ? r.type === catType && r.parentId === selectedParent.id
+        : r.type === catType && !r.parentId
+    );
+    await persistVisibleOrder(currentVisible);
   }
 
   return (
@@ -227,11 +230,12 @@ export default function SettingsCategoriesPage() {
                   return (
                     <div
                       key={item.id}
-                      draggable
-                      onDragStart={() => setDraggedId(item.id)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => dropOnItem(item.id)}
-                      className="flex items-center justify-between px-3.5 py-2.5 text-sm"
+                      data-sort-id={item.id}
+                      className={`flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors ${
+                        draggedId === item.id
+                          ? "bg-[var(--surface-subtle)]"
+                          : ""
+                      }`}
                     >
                       <div className="flex items-center gap-3">
                         <button
@@ -244,24 +248,28 @@ export default function SettingsCategoriesPage() {
                         </button>
                         <span className="font-medium">{item.name}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                        <button
-                          type="button"
-                          onClick={() => moveItem(item.id, -1)}
-                          aria-label="上移"
-                          className="p-1 hover:text-[var(--text-primary)]"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveItem(item.id, 1)}
-                          aria-label="下移"
-                          className="p-1 hover:text-[var(--text-primary)]"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <GripVertical className="h-4 w-4 cursor-grab" />
+                      <div
+                        role="button"
+                        aria-label="拖曳排序"
+                        onPointerDown={(e) => {
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          setDraggedId(item.id);
+                        }}
+                        onPointerMove={(e) => {
+                          if (draggedId !== item.id) return;
+                          const el = document
+                            .elementFromPoint(e.clientX, e.clientY)
+                            ?.closest("[data-sort-id]");
+                          const overId = el?.getAttribute("data-sort-id");
+                          if (overId && overId !== item.id) {
+                            swapItemsLive(item.id, overId);
+                          }
+                        }}
+                        onPointerUp={finishDrag}
+                        onPointerCancel={finishDrag}
+                        className="touch-none cursor-grab p-1 text-[var(--text-secondary)] active:cursor-grabbing"
+                      >
+                        <GripVertical className="h-4.5 w-4.5" />
                       </div>
                     </div>
                   );

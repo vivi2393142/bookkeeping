@@ -2,8 +2,6 @@
 
 import * as React from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Eye,
   EyeOff,
   GripVertical,
@@ -85,6 +83,10 @@ export function AccountsManager({
   const [showArchived, setShowArchived] = React.useState(false);
   const [editMode, setEditMode] = React.useState(false);
   const [draggedId, setDraggedId] = React.useState<string | null>(null);
+  const accountsRef = React.useRef<AccountRow[]>(accounts);
+  React.useEffect(() => {
+    accountsRef.current = accounts;
+  }, [accounts]);
   const hasHydrated = React.useRef(Boolean(initialAccounts));
   const [message, setMessage] = React.useState<string | null>(null);
 
@@ -274,43 +276,23 @@ export function AccountsManager({
     });
   }
 
-  function moveWithinGroup(accId: string, delta: -1 | 1) {
-    const idx = accounts.findIndex((a) => a.id === accId);
-    if (idx === -1) return;
-    const targetAcc = accounts[idx]!;
-    const groupKey =
-      targetAcc.subtype ??
-      (targetAcc.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
-    const sameGroupIndices = accounts
-      .map((a, i) => ({
-        i,
-        k: a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK"),
-      }))
-      .filter((x) => x.k === groupKey)
-      .map((x) => x.i);
-
-    const posInGroup = sameGroupIndices.indexOf(idx);
-    const swapPos = posInGroup + delta;
-    if (swapPos < 0 || swapPos >= sameGroupIndices.length) return;
-
-    const swapIdx = sameGroupIndices[swapPos]!;
-    const next = [...accounts];
-    const tmp = next[idx]!;
-    next[idx] = next[swapIdx]!;
-    next[swapIdx] = tmp;
-    persistOrder(next);
+  function swapAccountsLive(sourceId: string, targetId: string) {
+    if (sourceId === targetId) return;
+    setAccounts((prev) => {
+      const fromIdx = prev.findIndex((a) => a.id === sourceId);
+      const toIdx = prev.findIndex((a) => a.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved!);
+      return next;
+    });
   }
 
-  function dropOnAccount(targetId: string) {
-    if (!draggedId || draggedId === targetId) return;
-    const fromIdx = accounts.findIndex((a) => a.id === draggedId);
-    const toIdx = accounts.findIndex((a) => a.id === targetId);
-    if (fromIdx === -1 || toIdx === -1) return;
-    const next = [...accounts];
-    const [moved] = next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, moved!);
+  async function finishDrag() {
+    if (!draggedId) return;
     setDraggedId(null);
-    persistOrder(next);
+    await persistOrder(accountsRef.current);
   }
 
   return (
@@ -400,13 +382,12 @@ export function AccountsManager({
                       return (
                         <div
                           key={acc.id}
-                          draggable
-                          onDragStart={() => setDraggedId(acc.id)}
-                          onDragOver={(e) => e.preventDefault()}
-                          onDrop={() => dropOnAccount(acc.id)}
-                          className={`flex items-center justify-between px-3.5 py-2.5 text-sm ${
-                            acc.isArchived ? "opacity-45" : ""
-                          }`}
+                          data-sort-id={acc.id}
+                          className={`flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors ${
+                            draggedId === acc.id
+                              ? "bg-[var(--surface-subtle)]"
+                              : ""
+                          } ${acc.isArchived ? "opacity-45" : ""}`}
                         >
                           <div className="flex items-center gap-3">
                             <button
@@ -420,7 +401,7 @@ export function AccountsManager({
                             <span className="font-medium">{acc.name}</span>
                           </div>
 
-                          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                          <div className="flex items-center gap-3 text-[var(--text-secondary)]">
                             <button
                               type="button"
                               onClick={() => toggleVisibility(acc)}
@@ -433,23 +414,29 @@ export function AccountsManager({
                                 <Eye className="h-4 w-4" />
                               )}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => moveWithinGroup(acc.id, -1)}
-                              aria-label="上移"
-                              className="p-1 hover:text-[var(--text-primary)]"
+                            <div
+                              role="button"
+                              aria-label="拖曳排序"
+                              onPointerDown={(e) => {
+                                e.currentTarget.setPointerCapture(e.pointerId);
+                                setDraggedId(acc.id);
+                              }}
+                              onPointerMove={(e) => {
+                                if (draggedId !== acc.id) return;
+                                const el = document
+                                  .elementFromPoint(e.clientX, e.clientY)
+                                  ?.closest("[data-sort-id]");
+                                const overId = el?.getAttribute("data-sort-id");
+                                if (overId && overId !== acc.id) {
+                                  swapAccountsLive(acc.id, overId);
+                                }
+                              }}
+                              onPointerUp={finishDrag}
+                              onPointerCancel={finishDrag}
+                              className="touch-none cursor-grab p-1 active:cursor-grabbing"
                             >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveWithinGroup(acc.id, 1)}
-                              aria-label="下移"
-                              className="p-1 hover:text-[var(--text-primary)]"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                            <GripVertical className="h-4 w-4 cursor-grab" />
+                              <GripVertical className="h-4.5 w-4.5" />
+                            </div>
                           </div>
                         </div>
                       );
