@@ -29,11 +29,13 @@ export function AppShell({
   children,
   title = "MoneyLog",
   showFab = true,
+  showNav = true,
   headerRight,
 }: {
   children: React.ReactNode;
   title?: string;
   showFab?: boolean;
+  showNav?: boolean;
   headerRight?: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -81,7 +83,11 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-24 pt-3">
+      <main
+        className={`mx-auto w-full max-w-2xl flex-1 px-4 pt-2.5 ${
+          showNav ? "pb-24" : "pb-3"
+        }`}
+      >
         {children}
       </main>
 
@@ -95,10 +101,11 @@ export function AppShell({
         </Link>
       )}
 
-      <nav
-        aria-label="主導覽列"
-        className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md"
-      >
+      {showNav && (
+        <nav
+          aria-label="主導覽列"
+          className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md"
+        >
         <div className="mx-auto grid max-w-2xl grid-cols-5 items-center px-1 py-1.5">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active =
@@ -120,8 +127,9 @@ export function AppShell({
               </Link>
             );
           })}
-        </div>
-      </nav>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

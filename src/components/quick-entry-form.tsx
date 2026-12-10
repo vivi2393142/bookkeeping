@@ -440,9 +440,9 @@ export function QuickEntryForm({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       {/* Kind tabs */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1.5">
         {(
           [
             ["INCOME", "收入"],
@@ -456,7 +456,7 @@ export function QuickEntryForm({
               key={val}
               type="button"
               onClick={() => setKind(val)}
-              className={`rounded-lg border py-2 text-xs font-semibold transition-colors ${
+              className={`rounded-lg border py-1.5 text-xs font-semibold transition-colors ${
                 active
                   ? val === "EXPENSE"
                     ? "border-[var(--status-alert)] text-[var(--status-alert)]"
@@ -473,28 +473,28 @@ export function QuickEntryForm({
       </div>
 
       {/* Money Manager Underline Form Rows */}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1">
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-0.5">
         {/* Date */}
         <button
           type="button"
           onClick={() => setActiveDock("date")}
-          className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+          className={`flex w-full items-center border-b py-1.5 text-left text-sm ${
             activeDock === "date"
               ? "border-[var(--accent)]"
               : "border-[var(--border)]"
           }`}
         >
-          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+          <span className="w-12 shrink-0 text-xs text-[var(--text-secondary)]">
             日
           </span>
-          <span className="tabular-nums font-medium">
+          <span className="tabular-nums text-xs font-medium">
             {formatDateDisplay(selectedDate)}
           </span>
         </button>
 
         {/* Amount */}
         <div
-          className={`flex w-full items-center justify-between border-b py-2.5 text-sm ${
+          className={`flex w-full items-center justify-between border-b py-1.5 text-sm ${
             activeDock === "amount"
               ? "border-[var(--accent)]"
               : "border-[var(--border)]"
@@ -505,7 +505,7 @@ export function QuickEntryForm({
             onClick={() => setActiveDock("amount")}
             className="flex flex-1 items-center text-left"
           >
-            <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+            <span className="w-12 shrink-0 text-xs text-[var(--text-secondary)]">
               金額
             </span>
             <div className="flex flex-1 items-baseline justify-between gap-2 pr-2">
@@ -608,30 +608,30 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("from")}
-              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+              className={`flex w-full items-center border-b py-1.5 text-left text-sm ${
                 activeDock === "from"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span className="w-12 shrink-0 text-xs text-[var(--text-secondary)]">
                 由
               </span>
-              <span className="font-medium">
+              <span className="text-xs font-medium">
                 {getAccountLabel(fromAccountId)}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setActiveDock("to")}
-              className={`flex w-full items-center py-2.5 text-left text-sm ${
+              className={`flex w-full items-center py-1.5 text-left text-sm ${
                 activeDock === "to" ? "text-[var(--accent)]" : ""
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span className="w-12 shrink-0 text-xs text-[var(--text-secondary)]">
                 至
               </span>
-              <span className="font-medium">{getAccountLabel(toAccountId)}</span>
+              <span className="text-xs font-medium">{getAccountLabel(toAccountId)}</span>
             </button>
             <button
               type="button"
@@ -641,7 +641,7 @@ export function QuickEntryForm({
                 setToAccountId(tmp);
               }}
               aria-label="互換帳戶"
-              className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-1.5 text-[var(--text-secondary)]"
+              className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-1 text-[var(--text-secondary)]"
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
             </button>
@@ -652,16 +652,16 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("category")}
-              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+              className={`flex w-full items-center border-b py-1.5 text-left text-sm ${
                 activeDock === "category"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span className="w-12 shrink-0 text-xs text-[var(--text-secondary)]">
                 類別
               </span>
-              <span className="font-medium">
+              <span className="text-xs font-medium">
                 {getAccountLabel(selectedCatId)}
               </span>
             </button>
@@ -672,16 +672,16 @@ export function QuickEntryForm({
               onClick={() =>
                 setActiveDock(kind === "INCOME" ? "to" : "from")
               }
-              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+              className={`flex w-full items-center border-b py-1.5 text-left text-sm ${
                 activeDock === "from" || activeDock === "to"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span className="w-12 shrink-0 text-xs text-[var(--text-secondary)]">
                 資產
               </span>
-              <span className="font-medium">
+              <span className="text-xs font-medium">
                 {getAccountLabel(selectedAssetId)}
               </span>
             </button>
@@ -689,8 +689,8 @@ export function QuickEntryForm({
         )}
 
         {/* Content & Memo */}
-        <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
-          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+        <div className="flex items-center border-b border-[var(--border)] py-1.5 text-xs">
+          <span className="w-12 shrink-0 text-[var(--text-secondary)]">
             內容
           </span>
           <input
@@ -703,8 +703,8 @@ export function QuickEntryForm({
           />
         </div>
 
-        <div className="flex items-center py-2 text-sm">
-          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+        <div className="flex items-center py-1.5 text-xs">
+          <span className="w-12 shrink-0 text-[var(--text-secondary)]">
             備忘錄
           </span>
           <input
@@ -805,13 +805,13 @@ export function QuickEntryForm({
         </p>
       )}
 
-      {/* Save & Continue / Delete buttons */}
+      {/* Save & Cancel / Delete buttons */}
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
           disabled={submitting}
           onClick={() => saveTransaction(false)}
-          className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] py-3 text-sm font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
+          className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] py-2.5 text-sm font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
         >
           <Check className="h-4 w-4" />
           {submitting ? "儲存中..." : "儲存"}
@@ -828,7 +828,7 @@ export function QuickEntryForm({
               router.push("/");
               router.refresh();
             }}
-            className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-3 text-sm font-medium text-[var(--status-alert)] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--status-alert)] disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
             刪除
@@ -837,10 +837,10 @@ export function QuickEntryForm({
           <button
             type="button"
             disabled={submitting}
-            onClick={() => saveTransaction(true)}
-            className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-3 text-sm font-medium disabled:opacity-50"
+            onClick={() => router.push("/")}
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--text-secondary)] disabled:opacity-50"
           >
-            繼續
+            取消
           </button>
         )}
       </div>
@@ -953,7 +953,7 @@ export function QuickEntryForm({
                     key={k}
                     type="button"
                     onClick={() => pressKey(k)}
-                    className={`flex h-12 items-center justify-center active:bg-[var(--surface-subtle)] ${
+                    className={`flex h-10 items-center justify-center active:bg-[var(--surface-subtle)] ${
                       k === "DONE"
                         ? "bg-[var(--accent)] text-sm font-semibold text-[var(--accent-foreground)]"
                         : ""

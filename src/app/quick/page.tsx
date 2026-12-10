@@ -14,13 +14,14 @@ export default async function QuickEntryPage({
     <AppShell
       title={id ? "編輯" : "記一筆"}
       showFab={false}
+      showNav={false}
       headerRight={
         <Link
           href="/"
           className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
         >
           <ChevronLeft className="h-4 w-4" />
-          明細
+          取消
         </Link>
       }
     >
