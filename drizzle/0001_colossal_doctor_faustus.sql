@@ -1,0 +1,1 @@
+ALTER TABLE `ar_records` ADD `direction` text DEFAULT 'RECEIVABLE' NOT NULL;

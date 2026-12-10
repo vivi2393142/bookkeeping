@@ -21,6 +21,7 @@ export interface JournalLineInput {
   arAttachment?: {
     counterpartyId: string;
     originalAmount: number;
+    direction?: "RECEIVABLE" | "PAYABLE";
     status?: "OPEN" | "SETTLED";
   };
 }
@@ -111,6 +112,7 @@ export async function recordTransaction(
           journalEntryId: entryId,
           counterpartyId: line.arAttachment.counterpartyId,
           originalAmount: line.arAttachment.originalAmount,
+          direction: line.arAttachment.direction ?? "RECEIVABLE",
           status: line.arAttachment.status ?? "OPEN",
         });
       }

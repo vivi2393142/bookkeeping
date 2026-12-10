@@ -28,10 +28,11 @@ export interface CounterpartyArGroup {
 }
 
 /**
- * Query all OPEN AR records grouped by counterparty.
+ * Query all OPEN AR/AP records grouped by counterparty.
  */
 export async function getOpenArByCounterparty(
-  database: Database = defaultDb
+  database: Database = defaultDb,
+  direction: "RECEIVABLE" | "PAYABLE" = "RECEIVABLE"
 ): Promise<CounterpartyArGroup[]> {
   const rows = await database
     .select({
@@ -48,7 +49,9 @@ export async function getOpenArByCounterparty(
     .innerJoin(counterparties, eq(arRecords.counterpartyId, counterparties.id))
     .innerJoin(journalEntries, eq(arRecords.journalEntryId, journalEntries.id))
     .innerJoin(transactions, eq(journalEntries.transactionId, transactions.id))
-    .where(eq(arRecords.status, "OPEN"));
+    .where(
+      and(eq(arRecords.status, "OPEN"), eq(arRecords.direction, direction))
+    );
 
   const groups = new Map<string, CounterpartyArGroup>();
 
@@ -83,6 +86,7 @@ export interface SettleArInput {
   arIds: string[];
   targetAccountId: string;
   arAccountId: string;
+  direction?: "RECEIVABLE" | "PAYABLE";
   postedAt?: string;
   description?: string;
 }
@@ -130,25 +134,40 @@ export async function settleArRecords(
       totalAmount += r.originalAmount;
     }
 
-    const entries = [
-      {
-        accountId: input.targetAccountId,
-        amount: totalAmount,
-        baseAmountMinor: totalAmount,
-      },
-      {
-        accountId: input.arAccountId,
-        amount: -totalAmount,
-        baseAmountMinor: -totalAmount,
-      },
-    ];
+    const isPayable = input.direction === "PAYABLE";
+    const entries = isPayable
+      ? [
+          {
+            accountId: input.arAccountId,
+            amount: totalAmount,
+            baseAmountMinor: totalAmount,
+          },
+          {
+            accountId: input.targetAccountId,
+            amount: -totalAmount,
+            baseAmountMinor: -totalAmount,
+          },
+        ]
+      : [
+          {
+            accountId: input.targetAccountId,
+            amount: totalAmount,
+            baseAmountMinor: totalAmount,
+          },
+          {
+            accountId: input.arAccountId,
+            amount: -totalAmount,
+            baseAmountMinor: -totalAmount,
+          },
+        ];
 
     validateTransactionBalance(entries);
 
     await tx.insert(transactions).values({
       id: txId,
       postedAt: nowIso,
-      description: input.description ?? "AR 代墊款收款沖銷",
+      description:
+        input.description ?? (isPayable ? "AP 應付款還款結清" : "AR 代墊款收款沖銷"),
       status: "POSTED",
       source: "MANUAL",
     });

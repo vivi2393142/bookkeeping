@@ -8,6 +8,13 @@
       "when": 1796922169322,
       "tag": "0000_freezing_wasp",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796926606029,
+      "tag": "0001_colossal_doctor_faustus",
+      "breakpoints": true
     }
   ]
 }

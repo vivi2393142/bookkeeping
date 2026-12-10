@@ -27,6 +27,9 @@ export type TransactionSource = (typeof TRANSACTION_SOURCES)[number];
 export const AR_STATUSES = ["OPEN", "SETTLED"] as const;
 export type ArStatus = (typeof AR_STATUSES)[number];
 
+export const AR_DIRECTIONS = ["RECEIVABLE", "PAYABLE"] as const;
+export type ArDirection = (typeof AR_DIRECTIONS)[number];
+
 export const counterparties = sqliteTable("counterparties", {
   id: text("id").primaryKey(),
   name: text("name").notNull().unique(),
@@ -107,6 +110,9 @@ export const arRecords = sqliteTable(
       .notNull()
       .references(() => counterparties.id, { onDelete: "restrict" }),
     originalAmount: integer("original_amount").notNull(),
+    direction: text("direction", { enum: AR_DIRECTIONS })
+      .notNull()
+      .default("RECEIVABLE"),
     status: text("status", { enum: AR_STATUSES }).notNull().default("OPEN"),
     settledTransactionId: text("settled_transaction_id").references(
       () => transactions.id,

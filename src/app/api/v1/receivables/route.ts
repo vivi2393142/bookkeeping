@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -12,6 +12,7 @@ import {
 const SettleSchema = z.object({
   arIds: z.array(z.string().min(1)).min(1),
   targetAccountId: z.string().min(1),
+  direction: z.enum(["RECEIVABLE", "PAYABLE"]).default("RECEIVABLE"),
   description: z.string().optional(),
 });
 
@@ -19,8 +20,11 @@ export async function GET() {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const groups = await getOpenArByCounterparty();
-  return NextResponse.json({ groups });
+  const [groups, payableGroups] = await Promise.all([
+    getOpenArByCounterparty(db, "RECEIVABLE"),
+    getOpenArByCounterparty(db, "PAYABLE"),
+  ]);
+  return NextResponse.json({ groups, payableGroups });
 }
 
 export async function POST(req: Request) {
@@ -37,15 +41,21 @@ export async function POST(req: Request) {
       );
     }
 
-    const arAcc = await db
+    const isPayable = parsed.data.direction === "PAYABLE";
+    const acc = await db
       .select()
       .from(accounts)
-      .where(eq(accounts.subtype, "RECEIVABLE"))
+      .where(
+        and(
+          eq(accounts.type, isPayable ? "LIABILITY" : "ASSET"),
+          eq(accounts.subtype, "RECEIVABLE")
+        )
+      )
       .limit(1);
 
-    if (!arAcc[0]) {
+    if (!acc[0]) {
       return NextResponse.json(
-        { error: "找不到應收帳款 (AR) 帳戶" },
+        { error: isPayable ? "找不到 AP 應付帳戶" : "找不到 AR 應收帳戶" },
         { status: 400 }
       );
     }
@@ -53,7 +63,8 @@ export async function POST(req: Request) {
     const result = await settleArRecords({
       arIds: parsed.data.arIds,
       targetAccountId: parsed.data.targetAccountId,
-      arAccountId: arAcc[0].id,
+      arAccountId: acc[0].id,
+      direction: parsed.data.direction,
       ...(parsed.data.description
         ? { description: parsed.data.description }
         : {}),

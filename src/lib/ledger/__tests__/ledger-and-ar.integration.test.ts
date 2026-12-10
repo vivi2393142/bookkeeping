@@ -50,6 +50,13 @@ describe("LedgerService & ArService integration", () => {
         includeInTotal: true,
       },
       {
+        id: "acc-ap",
+        name: "AP",
+        type: "LIABILITY",
+        subtype: "RECEIVABLE",
+        includeInTotal: true,
+      },
+      {
         id: "acc-card",
         name: "台新@GoGo",
         type: "LIABILITY",
@@ -205,6 +212,73 @@ describe("LedgerService & ArService integration", () => {
       totalAssets: 10400,
       totalLiabilities: 1200,
       netTotal: 9200,
+    });
+  });
+
+  it("records and settles PAYABLE (AP) when someone else paid first", async () => {
+    await recordTransaction(
+      {
+        postedAt: "2026-12-01T00:00:00Z",
+        description: "開帳",
+        entries: [
+          { accountId: "acc-bank", amount: 5000, baseAmountMinor: 5000 },
+          { accountId: "acc-equity", amount: -5000, baseAmountMinor: -5000 },
+        ],
+      },
+      db
+    );
+
+    // Friend paid 450 dinner for me: Dr Expense 450, Cr AP -450
+    const apTx = await recordTransaction(
+      {
+        postedAt: "2026-12-10T18:00:00Z",
+        description: "晚餐",
+        entries: [
+          { accountId: "acc-food", amount: 450, baseAmountMinor: 450 },
+          {
+            accountId: "acc-ap",
+            amount: -450,
+            baseAmountMinor: -450,
+            arAttachment: {
+              counterpartyId: "cp-1",
+              originalAmount: 450,
+              direction: "PAYABLE",
+              status: "OPEN",
+            },
+          },
+        ],
+      },
+      db
+    );
+
+    expect(apTx.arRecordIds).toHaveLength(1);
+    const payables = await getOpenArByCounterparty(db, "PAYABLE");
+    expect(payables).toHaveLength(1);
+    expect(payables[0]?.totalOpenAmount).toBe(450);
+
+    // Net worth: Bank 5000, Liability AP 450 -> Net 4550
+    expect(await getNetWorthSummary(db)).toEqual({
+      totalAssets: 5000,
+      totalLiabilities: 450,
+      netTotal: 4550,
+    });
+
+    // Repay from bank: Dr AP +450, Cr Bank -450
+    await settleArRecords(
+      {
+        arIds: apTx.arRecordIds,
+        targetAccountId: "acc-bank",
+        arAccountId: "acc-ap",
+        direction: "PAYABLE",
+      },
+      db
+    );
+
+    expect(await getOpenArByCounterparty(db, "PAYABLE")).toHaveLength(0);
+    expect(await getNetWorthSummary(db)).toEqual({
+      totalAssets: 4550,
+      totalLiabilities: 0,
+      netTotal: 4550,
     });
   });
 });

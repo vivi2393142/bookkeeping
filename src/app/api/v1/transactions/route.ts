@@ -33,6 +33,11 @@ const ManualTransactionSchema = z.object({
       })
     )
     .optional(),
+  apPayable: z
+    .object({
+      counterpartyName: z.string().min(1),
+    })
+    .optional(),
   transferFee: z
     .object({
       amount: z.number().int().positive(),
@@ -128,7 +133,63 @@ export async function POST(req: Request) {
 
     const entries: JournalLineInput[] = [];
 
-    if (d.kind === "EXPENSE" && d.arSplits && d.arSplits.length > 0) {
+    if (d.kind === "EXPENSE" && d.apPayable) {
+      const cpName = d.apPayable.counterpartyName.trim();
+      const existingCp = await db
+        .select()
+        .from(counterparties)
+        .where(eq(counterparties.name, cpName))
+        .limit(1);
+
+      let cpId = existingCp[0]?.id;
+      if (!cpId) {
+        cpId = crypto.randomUUID();
+        await db.insert(counterparties).values({ id: cpId, name: cpName });
+      }
+
+      const apAccounts = await db
+        .select()
+        .from(accounts)
+        .where(
+          and(eq(accounts.type, "LIABILITY"), eq(accounts.subtype, "RECEIVABLE"))
+        )
+        .limit(1);
+      let apAccountId = apAccounts[0]?.id;
+      if (!apAccountId) {
+        apAccountId = crypto.randomUUID();
+        await db.insert(accounts).values({
+          id: apAccountId,
+          name: "AP",
+          type: "LIABILITY",
+          subtype: "RECEIVABLE",
+          currency: "TWD",
+          includeInTotal: true,
+        });
+      }
+
+      entries.push(
+        {
+          accountId: d.toAccountId,
+          amount: baseTwd,
+          currency: "TWD",
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: baseTwd,
+        },
+        {
+          accountId: apAccountId,
+          amount: -baseTwd,
+          currency: "TWD",
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: -baseTwd,
+          arAttachment: {
+            counterpartyId: cpId,
+            originalAmount: baseTwd,
+            direction: "PAYABLE",
+            status: "OPEN",
+          },
+        }
+      );
+    } else if (d.kind === "EXPENSE" && d.arSplits && d.arSplits.length > 0) {
       const arTotal = d.arSplits.reduce((s, x) => s + x.amountTwd, 0);
       if (arTotal > baseTwd) {
         return NextResponse.json(

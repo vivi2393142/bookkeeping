@@ -219,6 +219,10 @@ export function QuickEntryForm({
     return found?.id ?? "";
   });
   const [enableAr, setEnableAr] = React.useState(false);
+  const [arDirection, setArDirection] = React.useState<"RECEIVABLE" | "PAYABLE">(
+    "RECEIVABLE"
+  );
+  const [apCounterparty, setApCounterparty] = React.useState("");
   const [arSplits, setArSplits] = React.useState<ArSplitDraft[]>([
     { counterpartyName: "", amountTwd: "" },
   ]);
@@ -423,13 +427,20 @@ export function QuickEntryForm({
             }
           : undefined,
       arSplits:
-        kind === "EXPENSE" && enableAr
+        kind === "EXPENSE" && enableAr && arDirection === "RECEIVABLE"
           ? arSplits
               .filter((s) => s.counterpartyName.trim() && Number(s.amountTwd) > 0)
               .map((s) => ({
                 counterpartyName: s.counterpartyName.trim(),
                 amountTwd: Math.round(Number(s.amountTwd)),
               }))
+          : undefined,
+      apPayable:
+        kind === "EXPENSE" &&
+        enableAr &&
+        arDirection === "PAYABLE" &&
+        apCounterparty.trim()
+          ? { counterpartyName: apCounterparty.trim() }
           : undefined,
     };
 
@@ -808,64 +819,102 @@ export function QuickEntryForm({
 
           {enableAr && (
             <div className="mt-2.5 flex flex-col gap-2">
-              {arSplits.map((split, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="對象（如：力萱）"
-                    value={split.counterpartyName}
-                    onFocus={() => setActiveDock("none")}
-                    onChange={(e) => {
-                      const next = [...arSplits];
-                      next[idx] = { ...split, counterpartyName: e.target.value };
-                      setArSplits(next);
-                    }}
-                    className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs"
-                  />
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    placeholder="代墊金額"
-                    value={split.amountTwd}
-                    onFocus={() => setActiveDock("none")}
-                    onChange={(e) => {
-                      const next = [...arSplits];
-                      next[idx] = { ...split, amountTwd: e.target.value };
-                      setArSplits(next);
-                    }}
-                    className="tabular-nums w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-right text-xs"
-                  />
-                  {arSplits.length > 1 && (
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setArDirection("RECEIVABLE")}
+                  className={`rounded-md py-1 font-medium ${
+                    arDirection === "RECEIVABLE"
+                      ? "bg-[var(--surface)] text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)]"
+                  }`}
+                >
+                  別人欠我（應收）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArDirection("PAYABLE")}
+                  className={`rounded-md py-1 font-medium ${
+                    arDirection === "PAYABLE"
+                      ? "bg-[var(--surface)] text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)]"
+                  }`}
+                >
+                  我欠別人（應付）
+                </button>
+              </div>
+
+              {arDirection === "PAYABLE" ? (
+                <input
+                  type="text"
+                  placeholder="誰先幫我墊錢？（如：Tony）"
+                  value={apCounterparty}
+                  onFocus={() => setActiveDock("none")}
+                  onChange={(e) => setApCounterparty(e.target.value)}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs"
+                />
+              ) : (
+                <>
+                  {arSplits.map((split, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="對象（如：力萱）"
+                        value={split.counterpartyName}
+                        onFocus={() => setActiveDock("none")}
+                        onChange={(e) => {
+                          const next = [...arSplits];
+                          next[idx] = { ...split, counterpartyName: e.target.value };
+                          setArSplits(next);
+                        }}
+                        className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        placeholder="代墊金額"
+                        value={split.amountTwd}
+                        onFocus={() => setActiveDock("none")}
+                        onChange={(e) => {
+                          const next = [...arSplits];
+                          next[idx] = { ...split, amountTwd: e.target.value };
+                          setArSplits(next);
+                        }}
+                        className="tabular-nums w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-right text-xs"
+                      />
+                      {arSplits.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setArSplits(arSplits.filter((_, i) => i !== idx))
+                          }
+                          className="p-1 text-[var(--text-secondary)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
                     <button
                       type="button"
                       onClick={() =>
-                        setArSplits(arSplits.filter((_, i) => i !== idx))
+                        setArSplits([
+                          ...arSplits,
+                          { counterpartyName: "", amountTwd: "" },
+                        ])
                       }
-                      className="p-1 text-[var(--text-secondary)]"
+                      className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Plus className="h-3 w-3" />
+                      新增對象
                     </button>
-                  )}
-                </div>
-              ))}
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setArSplits([
-                      ...arSplits,
-                      { counterpartyName: "", amountTwd: "" },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]"
-                >
-                  <Plus className="h-3 w-3" />
-                  新增對象
-                </button>
-                <span className="tabular-nums">
-                  個人負擔：{personalBurden.toLocaleString()}
-                </span>
-              </div>
+                    <span className="tabular-nums">
+                      個人負擔：{personalBurden.toLocaleString()}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
