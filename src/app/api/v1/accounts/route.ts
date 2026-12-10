@@ -204,3 +204,32 @@ export async function POST(req: Request) {
 
   return NextResponse.json({ id }, { status: 201 });
 }
+
+const ReorderAccountsSchema = z.object({
+  orderedIds: z.array(z.string().min(1)).min(1),
+});
+
+export async function PATCH(req: Request) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await req.json();
+  const parsed = ReorderAccountsSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid reorder payload", issues: parsed.error.issues },
+      { status: 400 }
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < parsed.data.orderedIds.length; i++) {
+      await tx
+        .update(accounts)
+        .set({ sortOrder: i + 1 })
+        .where(eq(accounts.id, parsed.data.orderedIds[i]!));
+    }
+  });
+
+  return NextResponse.json({ ok: true });
+}

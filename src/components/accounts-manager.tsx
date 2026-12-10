@@ -1,7 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { Eye, EyeOff, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Minus,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
 interface CreditCardConfigRow {
@@ -62,6 +74,8 @@ export function AccountsManager() {
     []
   );
   const [showArchived, setShowArchived] = React.useState(false);
+  const [editMode, setEditMode] = React.useState(false);
+  const [draggedId, setDraggedId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [message, setMessage] = React.useState<string | null>(null);
 
@@ -234,21 +248,92 @@ export function AccountsManager() {
     }
   }
 
+  async function toggleVisibility(acc: AccountRow) {
+    await fetch(`/api/v1/accounts/${acc.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isArchived: !acc.isArchived }),
+    });
+    load();
+  }
+
+  async function persistOrder(nextList: AccountRow[]) {
+    setAccounts(nextList);
+    await fetch("/api/v1/accounts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderedIds: nextList.map((a) => a.id) }),
+    });
+  }
+
+  function moveWithinGroup(accId: string, delta: -1 | 1) {
+    const idx = accounts.findIndex((a) => a.id === accId);
+    if (idx === -1) return;
+    const targetAcc = accounts[idx]!;
+    const groupKey =
+      targetAcc.subtype ??
+      (targetAcc.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
+    const sameGroupIndices = accounts
+      .map((a, i) => ({
+        i,
+        k: a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK"),
+      }))
+      .filter((x) => x.k === groupKey)
+      .map((x) => x.i);
+
+    const posInGroup = sameGroupIndices.indexOf(idx);
+    const swapPos = posInGroup + delta;
+    if (swapPos < 0 || swapPos >= sameGroupIndices.length) return;
+
+    const swapIdx = sameGroupIndices[swapPos]!;
+    const next = [...accounts];
+    const tmp = next[idx]!;
+    next[idx] = next[swapIdx]!;
+    next[swapIdx] = tmp;
+    persistOrder(next);
+  }
+
+  function dropOnAccount(targetId: string) {
+    if (!draggedId || draggedId === targetId) return;
+    const fromIdx = accounts.findIndex((a) => a.id === draggedId);
+    const toIdx = accounts.findIndex((a) => a.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const next = [...accounts];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved!);
+    setDraggedId(null);
+    persistOrder(next);
+  }
+
   return (
     <AppShell
-      title="資產"
+      title={editMode ? "編輯" : "資產"}
       headerRight={
-        <button
-          type="button"
-          onClick={() => {
-            setShowAdd(true);
-            setPickingSubtype(false);
-          }}
-          aria-label="新增帳戶"
-          className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-        >
-          <Plus className="h-5 w-5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setEditMode((v) => !v)}
+            aria-label={editMode ? "完成編輯" : "編輯排序與顯示"}
+            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {editMode ? (
+              <X className="h-5 w-5" />
+            ) : (
+              <Pencil className="h-4.5 w-4.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAdd(true);
+              setPickingSubtype(false);
+            }}
+            aria-label="新增帳戶"
+            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <Plus className="h-5 w-5" />
+          </button>
+        </div>
       }
     >
       <div className="flex flex-col gap-4">
@@ -303,8 +388,70 @@ export function AccountsManager() {
                   )}
                 </div>
                 <div className="divide-y divide-[var(--border)]">
-                  {list.map((acc) => {
+                  {(editMode
+                    ? [...list, ...archivedAccounts.filter((a) => (a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK")) === subtype)]
+                    : list
+                  ).map((acc) => {
                     const bal = Number(acc.balanceTwd);
+                    if (editMode) {
+                      return (
+                        <div
+                          key={acc.id}
+                          draggable
+                          onDragStart={() => setDraggedId(acc.id)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => dropOnAccount(acc.id)}
+                          className={`flex items-center justify-between px-3.5 py-2.5 text-sm ${
+                            acc.isArchived ? "opacity-45" : ""
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(acc)}
+                              aria-label={`刪除 ${acc.name}`}
+                              className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--status-alert)] text-white"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="font-medium">{acc.name}</span>
+                          </div>
+
+                          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                            <button
+                              type="button"
+                              onClick={() => toggleVisibility(acc)}
+                              aria-label={acc.isArchived ? "顯示" : "隱藏"}
+                              className="p-1 hover:text-[var(--text-primary)]"
+                            >
+                              {acc.isArchived ? (
+                                <EyeOff className="h-4 w-4" />
+                              ) : (
+                                <Eye className="h-4 w-4" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveWithinGroup(acc.id, -1)}
+                              aria-label="上移"
+                              className="p-1 hover:text-[var(--text-primary)]"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveWithinGroup(acc.id, 1)}
+                              aria-label="下移"
+                              className="p-1 hover:text-[var(--text-primary)]"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <GripVertical className="h-4 w-4 cursor-grab" />
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <button
                         key={acc.id}
