@@ -2,7 +2,18 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  GripVertical,
+  Minus,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
 interface CategoryRow {
@@ -20,6 +31,8 @@ export default function SettingsCategoriesPage() {
   );
   const [rows, setRows] = React.useState<CategoryRow[]>([]);
   const [newName, setNewName] = React.useState("");
+  const [editMode, setEditMode] = React.useState(false);
+  const [draggedId, setDraggedId] = React.useState<string | null>(null);
   const [msg, setMsg] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
@@ -74,28 +87,77 @@ export default function SettingsCategoriesPage() {
     load();
   }
 
+  async function persistVisibleOrder(nextVisible: CategoryRow[]) {
+    const visibleIds = new Set(nextVisible.map((x) => x.id));
+    const others = rows.filter((r) => !visibleIds.has(r.id));
+    setRows([...nextVisible, ...others]);
+
+    await fetch("/api/v1/accounts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderedIds: nextVisible.map((x) => x.id) }),
+    });
+  }
+
+  function moveItem(id: string, delta: -1 | 1) {
+    const idx = visibleList.findIndex((x) => x.id === id);
+    const targetIdx = idx + delta;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= visibleList.length) return;
+    const next = [...visibleList];
+    const tmp = next[idx]!;
+    next[idx] = next[targetIdx]!;
+    next[targetIdx] = tmp;
+    persistVisibleOrder(next);
+  }
+
+  function dropOnItem(targetId: string) {
+    if (!draggedId || draggedId === targetId) return;
+    const fromIdx = visibleList.findIndex((x) => x.id === draggedId);
+    const toIdx = visibleList.findIndex((x) => x.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const next = [...visibleList];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved!);
+    setDraggedId(null);
+    persistVisibleOrder(next);
+  }
+
   return (
     <AppShell
       title={selectedParent ? selectedParent.name : "收支類別"}
       headerRight={
-        selectedParent ? (
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setSelectedParentId(null)}
-            className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
+            onClick={() => setEditMode((v) => !v)}
+            aria-label={editMode ? "完成排序" : "編輯排序"}
+            className="rounded-lg p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <ChevronLeft className="h-4 w-4" />
-            返回上層
+            {editMode ? (
+              <X className="h-4.5 w-4.5" />
+            ) : (
+              <Pencil className="h-4 w-4" />
+            )}
           </button>
-        ) : (
-          <Link
-            href="/settings"
-            className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
-          >
-            <ChevronLeft className="h-4 w-4" />
-            設定
-          </Link>
-        )
+          {selectedParent ? (
+            <button
+              type="button"
+              onClick={() => setSelectedParentId(null)}
+              className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              上層
+            </button>
+          ) : (
+            <Link
+              href="/settings"
+              className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              設定
+            </Link>
+          )}
+        </div>
       }
     >
       <div className="flex flex-col gap-3">
@@ -147,9 +209,7 @@ export default function SettingsCategoriesPage() {
           </button>
         </form>
 
-        {msg && (
-          <p className="text-xs text-[var(--text-secondary)]">{msg}</p>
-        )}
+        {msg && <p className="text-xs text-[var(--text-secondary)]">{msg}</p>}
 
         <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
           {visibleList.length === 0 ? (
@@ -162,6 +222,51 @@ export default function SettingsCategoriesPage() {
                 const children = activeRows.filter(
                   (c) => c.parentId === item.id
                 );
+
+                if (editMode) {
+                  return (
+                    <div
+                      key={item.id}
+                      draggable
+                      onDragStart={() => setDraggedId(item.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => dropOnItem(item.id)}
+                      className="flex items-center justify-between px-3.5 py-2.5 text-sm"
+                    >
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item)}
+                          aria-label={`刪除 ${item.name}`}
+                          className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--status-alert)] text-white"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="font-medium">{item.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                        <button
+                          type="button"
+                          onClick={() => moveItem(item.id, -1)}
+                          aria-label="上移"
+                          className="p-1 hover:text-[var(--text-primary)]"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveItem(item.id, 1)}
+                          aria-label="下移"
+                          className="p-1 hover:text-[var(--text-primary)]"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <GripVertical className="h-4 w-4 cursor-grab" />
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={item.id}
