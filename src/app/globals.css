@@ -3,39 +3,57 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-base: #f9f8f6;
+  --bg-base: #f5f4f2;
   --surface: #ffffff;
-  --surface-subtle: #f2efe9;
-  --border: #e8e4dc;
-  --text-primary: #1a1816;
-  --text-secondary: #6b665f;
-  --accent: #4a3b32;
+  --surface-subtle: #ededeb;
+  --border: #e3e1dd;
+  --text-primary: #17161a;
+  --text-secondary: #6b6a72;
+  --accent: #8a2233;
   --accent-foreground: #ffffff;
-  --status-success: #3f5e4d;
-  --status-warning: #9e6b34;
-  --status-alert: #8c3b34;
+  --status-success: #2f6f4e;
+  --status-warning: #a16207;
+  --status-alert: #8a2233;
 }
 
 .dark {
-  --bg-base: #141311;
-  --surface: #1e1c19;
-  --surface-subtle: #282521;
-  --border: #36322c;
-  --text-primary: #f2efe9;
-  --text-secondary: #a39d93;
-  --accent: #d4b99e;
-  --accent-foreground: #1a1816;
-  --status-success: #689f7d;
-  --status-warning: #d49a56;
-  --status-alert: #d96b62;
+  --bg-base: #121214;
+  --surface: #1b1b1f;
+  --surface-subtle: #25252b;
+  --border: #2c2c32;
+  --text-primary: #f2f1ef;
+  --text-secondary: #8e8d96;
+  --accent: #c94156;
+  --accent-foreground: #ffffff;
+  --status-success: #4ea877;
+  --status-warning: #eab308;
+  --status-alert: #c94156;
 }
 
 html,
 body {
   background-color: var(--bg-base);
   color: var(--text-primary);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang TC",
+    "Noto Sans TC", sans-serif;
+  -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.card-embedded {
+  background-color: var(--surface);
+  box-shadow:
+    0 2px 3px -1px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(23, 22, 26, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.dark .card-embedded {
+  box-shadow:
+    0 2px 6px -1px rgba(0, 0, 0, 0.45),
+    0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .tabular-nums {
