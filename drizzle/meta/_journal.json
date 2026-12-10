@@ -15,6 +15,13 @@
       "when": 1796926606029,
       "tag": "0001_colossal_doctor_faustus",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796927511998,
+      "tag": "0002_numerous_felicia_hardy",
+      "breakpoints": true
     }
   ]
 }

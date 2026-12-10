@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
-import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { and, asc, eq, gte, lte, ne } from "drizzle-orm";
 import { db as defaultDb, type Database } from "@/lib/db";
 import {
   accounts,
   ingestDedupLog,
+  ingestRules,
   journalEntries,
   transactions,
 } from "@/lib/db/schema";
@@ -18,7 +19,14 @@ import {
   type IngestRequest,
 } from "./regex-parser";
 
-const WALLET_SOURCES = new Set(["apple_pay", "line_pay", "jkopay"]);
+const WALLET_SOURCES = new Set([
+  "apple_pay",
+  "apple_wallet",
+  "wallet",
+  "line_pay",
+  "jkopay",
+  "line_pay_money",
+]);
 
 export interface IngestResult {
   status: "POSTED" | "NEEDS_REVIEW" | "DUPLICATE" | "MERGED_DUPLICATE";
@@ -64,7 +72,11 @@ export async function processIngestRequest(
   req: IngestRequest,
   database: Database = defaultDb
 ): Promise<IngestResult> {
-  const parsed = parseNotificationDeterministic(req);
+  const customRules = await database
+    .select()
+    .from(ingestRules)
+    .orderBy(asc(ingestRules.priority));
+  const parsed = parseNotificationDeterministic(req, customRules);
   const timestampIso = req.timestamp
     ? new Date(req.timestamp).toISOString()
     : new Date().toISOString();
@@ -119,11 +131,15 @@ export async function processIngestRequest(
       a.subtype !== "RECEIVABLE"
   );
 
-  const matchedPaymentAccount = parsed.accountHint
-    ? paymentAccounts.find((a) =>
-        a.name.toLowerCase().includes(parsed.accountHint!.toLowerCase())
-      )
-    : undefined;
+  const matchedPaymentAccount =
+    (parsed.accountHint
+      ? paymentAccounts.find((a) =>
+          a.name.toLowerCase().includes(parsed.accountHint!.toLowerCase())
+        )
+      : undefined) ??
+    (parsed.defaultAccountId
+      ? paymentAccounts.find((a) => a.id === parsed.defaultAccountId)
+      : undefined);
 
   const fallbackPaymentAccount =
     matchedPaymentAccount ??
@@ -161,11 +177,15 @@ export async function processIngestRequest(
     );
 
   // Filter candidates that came from a different ingest channel
+  const normalizedReqSource = req.source.trim().toLowerCase();
   const crossChannelCandidates = candidateRows.filter((row) => {
     if (!row.rawPayload) return false;
     try {
       const payload = JSON.parse(row.rawPayload) as { source?: string };
-      return payload.source && payload.source !== req.source;
+      return (
+        payload.source &&
+        payload.source.trim().toLowerCase() !== normalizedReqSource
+      );
     } catch {
       return false;
     }
@@ -176,7 +196,7 @@ export async function processIngestRequest(
     const existingPayload = candidate.rawPayload
       ? (JSON.parse(candidate.rawPayload) as Record<string, unknown>)
       : {};
-    const incomingIsWallet = WALLET_SOURCES.has(req.source);
+    const incomingIsWallet = WALLET_SOURCES.has(normalizedReqSource);
 
     await database.transaction(async (tx) => {
       // Wallet gives precise merchant; bank gives precise credit card account

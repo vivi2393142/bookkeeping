@@ -28,6 +28,28 @@ export const merchantRules = sqliteTable(
   (table) => [index("idx_merchant_rules_priority").on(table.priority)]
 );
 
+export const ingestRules = sqliteTable(
+  "ingest_rules",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    sourcePattern: text("source_pattern").notNull().default("*"),
+    regexPattern: text("regex_pattern").notNull(),
+    amountGroup: integer("amount_group").notNull().default(1),
+    merchantGroup: integer("merchant_group"),
+    accountGroup: integer("account_group"),
+    defaultAccountId: text("default_account_id").references(() => accounts.id, {
+      onDelete: "set null",
+    }),
+    priority: integer("priority").notNull().default(100),
+    isEnabled: integer("is_enabled", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(DATETIME('now'))`),
+  },
+  (table) => [index("idx_ingest_rules_priority").on(table.priority)]
+);
+
 export const ingestDedupLog = sqliteTable("ingest_dedup_log", {
   hash: text("hash").primaryKey(),
   transactionId: text("transaction_id").references(() => transactions.id, {

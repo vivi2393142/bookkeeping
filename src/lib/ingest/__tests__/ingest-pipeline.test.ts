@@ -120,4 +120,32 @@ describe("Ingest Regex & Dedup Pipeline", () => {
     expect(res.status).toBe("NEEDS_REVIEW");
     expect(res.reasoning).toContain("蝦皮");
   });
+
+  it("evaluates custom DB ingest_rules with flexible sources and defaultAccountId", async () => {
+    await db.insert(schema.ingestRules).values({
+      id: "rule-custom-richart-mail",
+      name: "Richart 刷卡信件",
+      sourcePattern: "richart_mail",
+      regexPattern: "刷卡金額[:：]\\s*TWD\\s*([\\d,]+)\\s*商店[:：]\\s*(.+)",
+      amountGroup: 1,
+      merchantGroup: 2,
+      defaultAccountId: "acc-gogo",
+      priority: 5,
+      isEnabled: true,
+    });
+
+    const res = await processIngestRequest(
+      {
+        raw_text: "刷卡金額：TWD 85 商店：全家便利商店",
+        source: "richart_mail",
+        currency_hint: "TWD",
+        timestamp: "2026-12-10T16:00:00Z",
+      },
+      db
+    );
+    expect(res.status).toBe("POSTED");
+    expect(res.parsed_data?.amount_minor).toBe(85);
+    expect(res.parsed_data?.merchant).toBe("全家便利商店");
+    expect(res.parsed_data?.credit_account_id).toBe("acc-gogo");
+  });
 });

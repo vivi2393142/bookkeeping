@@ -1,7 +1,53 @@
 import crypto from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db as defaultDb, type Database } from "./index";
-import { accounts, exchangeRates } from "./schema";
+import { accounts, exchangeRates, ingestRules } from "./schema";
+
+export async function ensureDefaultIngestRules(database: Database = defaultDb) {
+  const countRow = await database
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(ingestRules);
+
+  if (Number(countRow[0]?.count ?? 0) > 0) {
+    return;
+  }
+
+  await database.insert(ingestRules).values([
+    {
+      id: crypto.randomUUID(),
+      name: "銀行通用消費通知（含商家＋金額）",
+      sourcePattern: "*",
+      regexPattern: "在\\s*(.+?)\\s*消費(?:新台幣|NT\\$?|TWD)?\\s*([\\d,]+(?:\\.\\d+)?)\\s*元?",
+      merchantGroup: 1,
+      amountGroup: 2,
+      accountGroup: null,
+      priority: 10,
+      isEnabled: true,
+    },
+    {
+      id: crypto.randomUUID(),
+      name: "LINE Pay 付款通知",
+      sourcePattern: "line_pay,line,*",
+      regexPattern: "付款\\s*(?:NT\\$?|新台幣)?\\s*([\\d,]+(?:\\.\\d+)?)\\s*元?\\s*於\\s*(.+)",
+      amountGroup: 1,
+      merchantGroup: 2,
+      accountGroup: null,
+      priority: 20,
+      isEnabled: true,
+    },
+    {
+      id: crypto.randomUUID(),
+      name: "Apple Pay / 錢包（商家＋金額）",
+      sourcePattern: "apple_pay,apple_wallet,wallet,*",
+      regexPattern: "^(.+?)\\s+(?:NT\\$?|新台幣|TWD)\\s*([\\d,]+(?:\\.\\d+)?)\\s*元?$",
+      merchantGroup: 1,
+      amountGroup: 2,
+      accountGroup: null,
+      priority: 30,
+      isEnabled: true,
+    },
+  ]);
+}
 
 /**
  * Seed starter accounts and reference FX rates if the database is empty.
@@ -45,4 +91,6 @@ export async function ensureDefaultAccounts(database: Database = defaultDb) {
       { currency: "HKD", rateScaled: 4_180_000, source: "MANUAL" },
     ])
     .onConflictDoNothing();
+
+  await ensureDefaultIngestRules(database);
 }

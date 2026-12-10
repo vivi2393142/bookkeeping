@@ -1,19 +1,9 @@
 import { z } from "zod";
 import { parseDecimalToMinor } from "@/lib/ledger/money";
 
-export const IngestSourceEnum = z.enum([
-  "apple_pay",
-  "line_pay",
-  "jkopay",
-  "line_pay_money",
-  "bank_notification",
-  "manual_shortcut",
-]);
-export type IngestSource = z.infer<typeof IngestSourceEnum>;
-
 export const IngestRequestSchema = z.object({
   raw_text: z.string().min(1, "raw_text 不得為空字串"),
-  source: IngestSourceEnum,
+  source: z.string().trim().min(1, "source 不得為空").max(64),
   currency_hint: z.string().length(3).default("TWD"),
   timestamp: z.string().nullish(),
   idempotency_key: z.string().nullish(),
@@ -24,12 +14,38 @@ export const IngestRequestSchema = z.object({
 });
 export type IngestRequest = z.infer<typeof IngestRequestSchema>;
 
+export interface IngestRuleRecord {
+  id: string;
+  name: string;
+  sourcePattern: string;
+  regexPattern: string;
+  amountGroup: number;
+  merchantGroup?: number | null;
+  accountGroup?: number | null;
+  defaultAccountId?: string | null;
+  priority: number;
+  isEnabled: boolean;
+}
+
 export interface ParsedNotification {
   normalizedText: string;
   merchant: string;
   amountMinor: number;
   currency: string;
   accountHint: string | null;
+  matchedRuleId: string | null;
+  matchedRuleName: string | null;
+  defaultAccountId: string | null;
+}
+
+export function doesSourceMatchRule(source: string, sourcePattern: string): boolean {
+  const normalizedSource = source.trim().toLowerCase();
+  const tokens = sourcePattern
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  return tokens.includes("*") || tokens.includes(normalizedSource);
 }
 
 /**
@@ -73,28 +89,73 @@ const BANK_PATTERNS: Array<{
 
 /**
  * Deterministic Regex-first parser for bank/wallet notifications.
- * Respects pre-extracted `amount_minor` and `merchant_hint` from iOS Shortcuts if provided.
+ * Evaluates user-defined `customRules` first, then falls back to built-in patterns.
  */
 export function parseNotificationDeterministic(
-  req: IngestRequest
+  req: IngestRequest,
+  customRules?: IngestRuleRecord[]
 ): ParsedNotification {
   const normalizedText = normalizeNotificationText(req.raw_text);
   const currency = (req.currency_hint || "TWD").toUpperCase();
 
   let amountMinor = req.amount_minor ?? null;
   let merchant = req.merchant_hint?.trim() ?? null;
+  let accountHint = req.account_hint?.trim() || null;
+  let matchedRuleId: string | null = null;
+  let matchedRuleName: string | null = null;
+  let defaultAccountId: string | null = null;
 
-  for (const pat of BANK_PATTERNS) {
-    const match = normalizedText.match(pat.regex);
-    if (!match) continue;
+  if (customRules && customRules.length > 0) {
+    const applicableRules = customRules
+      .filter((r) => r.isEnabled && doesSourceMatchRule(req.source, r.sourcePattern))
+      .sort((a, b) => a.priority - b.priority);
 
-    if (!merchant && match[pat.merchantGroup]) {
-      merchant = match[pat.merchantGroup]!.trim();
+    for (const rule of applicableRules) {
+      let regex: RegExp;
+      try {
+        regex = new RegExp(rule.regexPattern, "i");
+      } catch {
+        continue;
+      }
+      const match = normalizedText.match(regex);
+      if (!match) continue;
+
+      if (amountMinor === null && rule.amountGroup > 0 && match[rule.amountGroup]) {
+        try {
+          amountMinor = parseDecimalToMinor(match[rule.amountGroup]!, currency);
+        } catch {
+          amountMinor = null;
+        }
+      }
+      if (!merchant && rule.merchantGroup && rule.merchantGroup > 0 && match[rule.merchantGroup]) {
+        merchant = match[rule.merchantGroup]!.trim();
+      }
+      if (!accountHint && rule.accountGroup && rule.accountGroup > 0 && match[rule.accountGroup]) {
+        accountHint = match[rule.accountGroup]!.trim();
+      }
+
+      if (amountMinor !== null) {
+        matchedRuleId = rule.id;
+        matchedRuleName = rule.name;
+        defaultAccountId = rule.defaultAccountId ?? null;
+        break;
+      }
     }
-    if (amountMinor === null && match[pat.amountGroup]) {
-      amountMinor = parseDecimalToMinor(match[pat.amountGroup]!, currency);
+  }
+
+  if (matchedRuleId === null) {
+    for (const pat of BANK_PATTERNS) {
+      const match = normalizedText.match(pat.regex);
+      if (!match) continue;
+
+      if (!merchant && match[pat.merchantGroup]) {
+        merchant = match[pat.merchantGroup]!.trim();
+      }
+      if (amountMinor === null && match[pat.amountGroup]) {
+        amountMinor = parseDecimalToMinor(match[pat.amountGroup]!, currency);
+      }
+      if (merchant && amountMinor !== null) break;
     }
-    if (merchant && amountMinor !== null) break;
   }
 
   // Fallback amount extraction: NT$1,490 or 新台幣1490元 or 1,490元
@@ -119,7 +180,6 @@ export function parseNotificationDeterministic(
   }
 
   // Infer account hint from text if caller didn't pass one
-  let accountHint = req.account_hint?.trim() || null;
   if (!accountHint) {
     if (/台新|@gogo|richart/i.test(normalizedText)) accountHint = "台新";
     else if (/玉山/i.test(normalizedText)) accountHint = "玉山";
@@ -134,5 +194,8 @@ export function parseNotificationDeterministic(
     amountMinor,
     currency,
     accountHint,
+    matchedRuleId,
+    matchedRuleName,
+    defaultAccountId,
   };
 }

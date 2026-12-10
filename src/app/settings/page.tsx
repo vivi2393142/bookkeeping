@@ -75,7 +75,7 @@ const MENU_GROUPS = [
       {
         href: "/settings/shortcuts",
         label: "iPhone 自動記帳設定",
-        desc: "上傳通知截圖分析 Regex 與捷徑步驟",
+        desc: "自訂解析／分類規則、測試工具與捷徑教學",
         icon: Smartphone,
       },
     ],
