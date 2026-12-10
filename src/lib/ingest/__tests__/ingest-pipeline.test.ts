@@ -1,0 +1,123 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createClient } from "@libsql/client";
+import { drizzle } from "drizzle-orm/libsql";
+import { migrate } from "drizzle-orm/libsql/migrator";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as schema from "@/lib/db/schema";
+import { parseNotificationDeterministic } from "../regex-parser";
+import { processIngestRequest } from "../service";
+
+describe("Ingest Regex & Dedup Pipeline", () => {
+  let dbPath: string;
+  let client: ReturnType<typeof createClient>;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+
+  beforeEach(async () => {
+    dbPath = path.join(
+      os.tmpdir(),
+      `ingest-test-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
+    );
+    client = createClient({ url: `file:${dbPath}` });
+    db = drizzle(client, { schema });
+    await migrate(db, { migrationsFolder: "./drizzle" });
+
+    await db.insert(schema.accounts).values([
+      { id: "exp-food", name: "食", type: "EXPENSE", includeInTotal: true },
+      { id: "exp-other", name: "其他", type: "EXPENSE", includeInTotal: true },
+      {
+        id: "acc-cash",
+        name: "現金",
+        type: "ASSET",
+        subtype: "CASH",
+        includeInTotal: true,
+      },
+      {
+        id: "acc-gogo",
+        name: "台新@GoGo",
+        type: "LIABILITY",
+        subtype: "CREDIT_CARD",
+        includeInTotal: true,
+      },
+    ]);
+
+    await db.insert(schema.merchantRules).values({
+      id: "rule-familymart",
+      matchPattern: "全家便利商店",
+      matchType: "EXACT",
+      debitAccountId: "exp-food",
+      priority: 10,
+    });
+  });
+
+  afterEach(() => {
+    client.close();
+    if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
+  });
+
+  it("normalizes full-width TWD amounts without float drift", () => {
+    const parsed = parseNotificationDeterministic({
+      raw_text: "於１３：３０在 全聯福利中心 消費ＮＴ＄１，４９０元。",
+      source: "bank_notification",
+      currency_hint: "TWD",
+    });
+    expect(parsed.amountMinor).toBe(1490);
+    expect(parsed.merchant).toBe("全聯福利中心");
+    expect(parsed.currency).toBe("TWD");
+  });
+
+  it("deduplicates identical source requests and merges cross-channel notifications", async () => {
+    const first = await processIngestRequest(
+      {
+        raw_text: "全家便利商店 NT$ 85",
+        source: "apple_pay",
+        currency_hint: "TWD",
+        timestamp: "2026-12-10T14:00:00Z",
+      },
+      db
+    );
+    expect(first.status).toBe("NEEDS_REVIEW"); // matched rule, but no card account_hint yet
+
+    // Exact duplicate from same source
+    const dup = await processIngestRequest(
+      {
+        raw_text: "全家便利商店 NT$ 85",
+        source: "apple_pay",
+        currency_hint: "TWD",
+        timestamp: "2026-12-10T14:00:05Z",
+      },
+      db
+    );
+    expect(dup.status).toBe("DUPLICATE");
+
+    // Cross-channel bank notification 15s later enriches card account
+    const merged = await processIngestRequest(
+      {
+        raw_text: "台新信用卡末4碼(5678)於14:00在 連加*全家 消費85元。",
+        source: "bank_notification",
+        account_hint: "台新@GoGo",
+        currency_hint: "TWD",
+        timestamp: "2026-12-10T14:00:15Z",
+      },
+      db
+    );
+    expect(merged.status).toBe("MERGED_DUPLICATE");
+    expect(merged.merged_with_id).toBe(first.transaction_id);
+  });
+
+  it("forces comprehensive e-commerce merchants into NEEDS_REVIEW", async () => {
+    const res = await processIngestRequest(
+      {
+        raw_text: "台新信用卡於 蝦皮購物 消費新台幣 599 元",
+        source: "bank_notification",
+        account_hint: "台新@GoGo",
+        currency_hint: "TWD",
+        timestamp: "2026-12-10T15:00:00Z",
+      },
+      db
+    );
+    expect(res.status).toBe("NEEDS_REVIEW");
+    expect(res.reasoning).toContain("蝦皮");
+  });
+});

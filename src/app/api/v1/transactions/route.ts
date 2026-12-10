@@ -1,0 +1,251 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { desc, eq, like, or } from "drizzle-orm";
+import { z } from "zod";
+import { getSessionUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { ensureDefaultAccounts } from "@/lib/db/seed";
+import {
+  accounts,
+  counterparties,
+  journalEntries,
+  transactions,
+} from "@/lib/db/schema";
+import { computeFxRateScaled, FX_RATE_SCALE } from "@/lib/ledger/money";
+import { recordTransaction, type JournalLineInput } from "@/lib/ledger/service";
+
+const ManualTransactionSchema = z.object({
+  kind: z.enum(["EXPENSE", "INCOME", "TRANSFER"]),
+  postedAt: z.string().optional(),
+  description: z.string().min(1),
+  memo: z.string().optional(),
+  amount: z.number().int().positive(),
+  currency: z.string().length(3).default("TWD"),
+  /** Locked TWD integer amount when currency !== "TWD" */
+  baseAmountTwd: z.number().int().positive().optional(),
+  fromAccountId: z.string().min(1),
+  toAccountId: z.string().min(1),
+  arSplits: z
+    .array(
+      z.object({
+        counterpartyName: z.string().min(1),
+        amountTwd: z.number().int().positive(),
+      })
+    )
+    .optional(),
+});
+
+export async function GET(req: Request) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  await ensureDefaultAccounts();
+  const url = new URL(req.url);
+  const query = url.searchParams.get("q")?.trim() ?? "";
+  const limit = Math.min(200, Math.max(10, Number(url.searchParams.get("limit") ?? 50)));
+
+  const txList = await db
+    .select()
+    .from(transactions)
+    .where(
+      query
+        ? or(
+            like(transactions.description, `%${query}%`),
+            like(transactions.memo, `%${query}%`)
+          )
+        : undefined
+    )
+    .orderBy(desc(transactions.postedAt))
+    .limit(limit);
+
+  const allAccounts = await db.select().from(accounts);
+  const accMap = new Map(allAccounts.map((a) => [a.id, a]));
+
+  const results = [];
+  for (const tx of txList) {
+    const entries = await db
+      .select()
+      .from(journalEntries)
+      .where(eq(journalEntries.transactionId, tx.id));
+
+    results.push({
+      ...tx,
+      entries: entries.map((e) => ({
+        ...e,
+        accountName: accMap.get(e.accountId)?.name ?? e.accountId,
+        accountType: accMap.get(e.accountId)?.type ?? "EXPENSE",
+      })),
+    });
+  }
+
+  return NextResponse.json({ transactions: results });
+}
+
+export async function POST(req: Request) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    await ensureDefaultAccounts();
+    const body = await req.json();
+    const parsed = ManualTransactionSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid transaction payload", issues: parsed.error.issues },
+        { status: 400 }
+      );
+    }
+
+    const d = parsed.data;
+    const currency = d.currency.toUpperCase();
+    const baseTwd = currency === "TWD" ? d.amount : (d.baseAmountTwd ?? d.amount);
+    const rateScaled =
+      currency === "TWD"
+        ? FX_RATE_SCALE
+        : computeFxRateScaled(baseTwd, d.amount, currency);
+
+    const postedAt = d.postedAt
+      ? new Date(d.postedAt).toISOString()
+      : new Date().toISOString();
+
+    const entries: JournalLineInput[] = [];
+
+    if (d.kind === "EXPENSE" && d.arSplits && d.arSplits.length > 0) {
+      const arTotal = d.arSplits.reduce((s, x) => s + x.amountTwd, 0);
+      if (arTotal > baseTwd) {
+        return NextResponse.json(
+          { error: "代墊總額不可超過消費總額" },
+          { status: 400 }
+        );
+      }
+
+      const arAccounts = await db
+        .select()
+        .from(accounts)
+        .where(eq(accounts.subtype, "RECEIVABLE"))
+        .limit(1);
+      const arAccountId = arAccounts[0]?.id;
+      if (!arAccountId) {
+        return NextResponse.json(
+          { error: "找不到應收帳款 (AR) 帳戶" },
+          { status: 400 }
+        );
+      }
+
+      const personalTwd = baseTwd - arTotal;
+      if (personalTwd > 0) {
+        entries.push({
+          accountId: d.toAccountId,
+          amount: personalTwd,
+          currency: "TWD",
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: personalTwd,
+        });
+      }
+
+      for (const split of d.arSplits) {
+        const cpName = split.counterpartyName.trim();
+        const existingCp = await db
+          .select()
+          .from(counterparties)
+          .where(eq(counterparties.name, cpName))
+          .limit(1);
+
+        let cpId = existingCp[0]?.id;
+        if (!cpId) {
+          cpId = crypto.randomUUID();
+          await db.insert(counterparties).values({ id: cpId, name: cpName });
+        }
+
+        entries.push({
+          accountId: arAccountId,
+          amount: split.amountTwd,
+          currency: "TWD",
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: split.amountTwd,
+          arAttachment: {
+            counterpartyId: cpId,
+            originalAmount: split.amountTwd,
+            status: "OPEN",
+          },
+        });
+      }
+
+      entries.push({
+        accountId: d.fromAccountId,
+        amount: -d.amount,
+        currency,
+        exchangeRateScaled: rateScaled,
+        baseAmountMinor: -baseTwd,
+      });
+    } else if (d.kind === "EXPENSE") {
+      entries.push(
+        {
+          accountId: d.toAccountId,
+          amount: baseTwd,
+          currency: "TWD",
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: baseTwd,
+        },
+        {
+          accountId: d.fromAccountId,
+          amount: -d.amount,
+          currency,
+          exchangeRateScaled: rateScaled,
+          baseAmountMinor: -baseTwd,
+        }
+      );
+    } else if (d.kind === "INCOME") {
+      entries.push(
+        {
+          accountId: d.toAccountId,
+          amount: d.amount,
+          currency,
+          exchangeRateScaled: rateScaled,
+          baseAmountMinor: baseTwd,
+        },
+        {
+          accountId: d.fromAccountId,
+          amount: -baseTwd,
+          currency: "TWD",
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: -baseTwd,
+        }
+      );
+    } else {
+      // TRANSFER
+      entries.push(
+        {
+          accountId: d.toAccountId,
+          amount: d.amount,
+          currency,
+          exchangeRateScaled: rateScaled,
+          baseAmountMinor: baseTwd,
+        },
+        {
+          accountId: d.fromAccountId,
+          amount: -d.amount,
+          currency,
+          exchangeRateScaled: rateScaled,
+          baseAmountMinor: -baseTwd,
+        }
+      );
+    }
+
+    const result = await recordTransaction({
+      postedAt,
+      description: d.description,
+      memo: d.memo ?? null,
+      status: "POSTED",
+      source: "MANUAL",
+      entries,
+    });
+
+    return NextResponse.json(result, { status: 201 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to create transaction" },
+      { status: 500 }
+    );
+  }
+}

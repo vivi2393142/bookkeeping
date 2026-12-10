@@ -19,5 +19,19 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "any",
       },
     ],
+    shortcuts: [
+      {
+        name: "快速記帳",
+        short_name: "記一筆",
+        description: "立即開啟快速記帳",
+        url: "/quick?source=shortcut",
+      },
+      {
+        name: "待審核箱",
+        short_name: "待審核",
+        description: "查看推播轉入之待審核交易",
+        url: "/review",
+      },
+    ],
   };
 }

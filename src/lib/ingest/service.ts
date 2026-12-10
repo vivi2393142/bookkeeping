@@ -1,0 +1,323 @@
+import crypto from "node:crypto";
+import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { db as defaultDb, type Database } from "@/lib/db";
+import {
+  accounts,
+  ingestDedupLog,
+  journalEntries,
+  transactions,
+} from "@/lib/db/schema";
+import { FX_RATE_SCALE } from "@/lib/ledger/money";
+import { recordTransaction } from "@/lib/ledger/service";
+import {
+  classifyTransactionCategory,
+  type ExpenseCategoryOption,
+} from "./classifier";
+import {
+  parseNotificationDeterministic,
+  type IngestRequest,
+} from "./regex-parser";
+
+const WALLET_SOURCES = new Set(["apple_pay", "line_pay", "jkopay"]);
+
+export interface IngestResult {
+  status: "POSTED" | "NEEDS_REVIEW" | "DUPLICATE" | "MERGED_DUPLICATE";
+  transaction_id: string | null;
+  merged_with_id: string | null;
+  possible_duplicate_of: string[] | null;
+  parsed_data: {
+    merchant: string;
+    amount_minor: number;
+    currency: string;
+    category: string | null;
+    debit_account_id: string;
+    credit_account_id: string;
+    confidence_score: number;
+    reasoning: string;
+  } | null;
+  reasoning: string;
+}
+
+function computeExactDedupHash(
+  source: string,
+  normalizedText: string,
+  amountMinor: number,
+  timestampIso: string
+): string {
+  const epochSeconds = Math.floor(new Date(timestampIso).getTime() / 1000);
+  const bucket10m = Math.floor(epochSeconds / 600);
+  return crypto
+    .createHash("sha256")
+    .update(`${source}|${normalizedText}|${amountMinor}|${bucket10m}`)
+    .digest("hex");
+}
+
+/**
+ * Full ingestion pipeline:
+ * 1. Deterministic Regex extraction (amount, merchant, account hint)
+ * 2. Layer 1 exact idempotency (SHA-256)
+ * 3. Layer 2 cross-channel ±3m same-amount enrichment/merge
+ * 4. Rule-first, Gemini-second category classification
+ * 5. Atomic double-entry write (POSTED or NEEDS_REVIEW)
+ */
+export async function processIngestRequest(
+  req: IngestRequest,
+  database: Database = defaultDb
+): Promise<IngestResult> {
+  const parsed = parseNotificationDeterministic(req);
+  const timestampIso = req.timestamp
+    ? new Date(req.timestamp).toISOString()
+    : new Date().toISOString();
+
+  // Layer 1: Exact idempotency
+  const dedupHash =
+    req.idempotency_key?.trim() ||
+    computeExactDedupHash(
+      req.source,
+      parsed.normalizedText,
+      parsed.amountMinor,
+      timestampIso
+    );
+
+  const existingDedup = await database
+    .select()
+    .from(ingestDedupLog)
+    .where(eq(ingestDedupLog.hash, dedupHash))
+    .limit(1);
+
+  if (existingDedup[0]) {
+    return {
+      status: "DUPLICATE",
+      transaction_id: existingDedup[0].transactionId ?? null,
+      merged_with_id: null,
+      possible_duplicate_of: null,
+      parsed_data: null,
+      reasoning: "同來源重複推播請求，已冪等略過",
+    };
+  }
+
+  // Load accounts for category & payment matching
+  const allAccounts = await database.select().from(accounts);
+  const parentNameMap = new Map(allAccounts.map((a) => [a.id, a.name]));
+
+  const expenseCategories: ExpenseCategoryOption[] = allAccounts
+    .filter((a) => a.type === "EXPENSE" && !a.isArchived)
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      parentName: a.parentId ? (parentNameMap.get(a.parentId) ?? null) : null,
+    }));
+
+  const fallbackExpense =
+    expenseCategories.find((c) => c.name === "其他" || c.name === "未分類支出") ??
+    expenseCategories[0];
+
+  const paymentAccounts = allAccounts.filter(
+    (a) =>
+      (a.type === "ASSET" || a.type === "LIABILITY") &&
+      !a.isArchived &&
+      a.subtype !== "RECEIVABLE"
+  );
+
+  const matchedPaymentAccount = parsed.accountHint
+    ? paymentAccounts.find((a) =>
+        a.name.toLowerCase().includes(parsed.accountHint!.toLowerCase())
+      )
+    : undefined;
+
+  const fallbackPaymentAccount =
+    matchedPaymentAccount ??
+    paymentAccounts.find((a) => a.name === "現金") ??
+    paymentAccounts[0];
+
+  if (!fallbackExpense || !fallbackPaymentAccount) {
+    throw new Error("系統尚未初始化基本帳戶與費用科目，請先建立或匯入帳本");
+  }
+
+  // Layer 2: Cross-channel ±3 minute (±180s) same-amount candidate check
+  const centerMs = new Date(timestampIso).getTime();
+  const windowStartIso = new Date(centerMs - 180_000).toISOString();
+  const windowEndIso = new Date(centerMs + 180_000).toISOString();
+
+  const candidateRows = await database
+    .select({
+      txId: transactions.id,
+      description: transactions.description,
+      rawPayload: transactions.rawPayload,
+      postedAt: transactions.postedAt,
+      entryId: journalEntries.id,
+      accountId: journalEntries.accountId,
+      baseAmountMinor: journalEntries.baseAmountMinor,
+    })
+    .from(transactions)
+    .innerJoin(journalEntries, eq(transactions.id, journalEntries.transactionId))
+    .where(
+      and(
+        gte(transactions.postedAt, windowStartIso),
+        lte(transactions.postedAt, windowEndIso),
+        eq(journalEntries.baseAmountMinor, -parsed.amountMinor),
+        ne(transactions.source, "IMPORT_XLSX")
+      )
+    );
+
+  // Filter candidates that came from a different ingest channel
+  const crossChannelCandidates = candidateRows.filter((row) => {
+    if (!row.rawPayload) return false;
+    try {
+      const payload = JSON.parse(row.rawPayload) as { source?: string };
+      return payload.source && payload.source !== req.source;
+    } catch {
+      return false;
+    }
+  });
+
+  if (crossChannelCandidates.length === 1) {
+    const candidate = crossChannelCandidates[0]!;
+    const existingPayload = candidate.rawPayload
+      ? (JSON.parse(candidate.rawPayload) as Record<string, unknown>)
+      : {};
+    const incomingIsWallet = WALLET_SOURCES.has(req.source);
+
+    await database.transaction(async (tx) => {
+      // Wallet gives precise merchant; bank gives precise credit card account
+      if (incomingIsWallet) {
+        await tx
+          .update(transactions)
+          .set({
+            description: parsed.merchant,
+            rawPayload: JSON.stringify({
+              ...existingPayload,
+              merged_wallet: { source: req.source, raw_text: req.raw_text },
+            }),
+          })
+          .where(eq(transactions.id, candidate.txId));
+      } else {
+        if (matchedPaymentAccount) {
+          await tx
+            .update(journalEntries)
+            .set({ accountId: matchedPaymentAccount.id })
+            .where(eq(journalEntries.id, candidate.entryId));
+        }
+        await tx
+          .update(transactions)
+          .set({
+            rawPayload: JSON.stringify({
+              ...existingPayload,
+              merged_bank: { source: req.source, raw_text: req.raw_text },
+            }),
+          })
+          .where(eq(transactions.id, candidate.txId));
+      }
+
+      await tx
+        .insert(ingestDedupLog)
+        .values({
+          hash: dedupHash,
+          transactionId: candidate.txId,
+          source: req.source,
+        })
+        .onConflictDoNothing();
+    });
+
+    return {
+      status: "MERGED_DUPLICATE",
+      transaction_id: candidate.txId,
+      merged_with_id: candidate.txId,
+      possible_duplicate_of: null,
+      parsed_data: null,
+      reasoning: "跨通路 ±3 分鐘同金額通知已自動資訊互補合併",
+    };
+  }
+
+  // Classify category (Rules first -> Gemini Flash-Lite second)
+  const classification = await classifyTransactionCategory(
+    parsed.merchant,
+    parsed.normalizedText,
+    expenseCategories,
+    database
+  );
+
+  const debitAccountId = classification.expenseAccountId ?? fallbackExpense.id;
+  const creditAccountId =
+    classification.creditAccountId ?? fallbackPaymentAccount.id;
+
+  const hasMultipleCandidates = crossChannelCandidates.length >= 2;
+  const needsReview =
+    hasMultipleCandidates ||
+    classification.needsReview ||
+    !matchedPaymentAccount;
+
+  const status = needsReview ? "NEEDS_REVIEW" : "POSTED";
+  const reasoning = hasMultipleCandidates
+    ? "偵測到多筆同金額交易，請確認是否為重複或獨立消費"
+    : !matchedPaymentAccount
+      ? `${classification.reasoning}（未明確比對到扣款帳戶，請確認付款帳戶）`
+      : classification.reasoning;
+
+  const rawPayloadObj = {
+    source: req.source,
+    raw_text: req.raw_text,
+    account_hint: req.account_hint ?? parsed.accountHint,
+    confidence_score: classification.confidenceScore,
+    reasoning,
+    possible_duplicate_of: hasMultipleCandidates
+      ? crossChannelCandidates.map((c) => c.txId)
+      : null,
+  };
+
+  const created = await recordTransaction(
+    {
+      postedAt: timestampIso,
+      description: parsed.merchant,
+      status,
+      source: "IOS_SHORTCUT",
+      rawPayload: JSON.stringify(rawPayloadObj),
+      entries: [
+        {
+          accountId: debitAccountId,
+          amount: parsed.amountMinor,
+          currency: parsed.currency,
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: parsed.amountMinor,
+        },
+        {
+          accountId: creditAccountId,
+          amount: -parsed.amountMinor,
+          currency: parsed.currency,
+          exchangeRateScaled: FX_RATE_SCALE,
+          baseAmountMinor: -parsed.amountMinor,
+        },
+      ],
+    },
+    database
+  );
+
+  await database
+    .insert(ingestDedupLog)
+    .values({
+      hash: dedupHash,
+      transactionId: created.transactionId,
+      source: req.source,
+    })
+    .onConflictDoNothing();
+
+  return {
+    status,
+    transaction_id: created.transactionId,
+    merged_with_id: null,
+    possible_duplicate_of: hasMultipleCandidates
+      ? crossChannelCandidates.map((c) => c.txId)
+      : null,
+    parsed_data: {
+      merchant: parsed.merchant,
+      amount_minor: parsed.amountMinor,
+      currency: parsed.currency,
+      category: classification.categoryLabel,
+      debit_account_id: debitAccountId,
+      credit_account_id: creditAccountId,
+      confidence_score: classification.confidenceScore,
+      reasoning,
+    },
+    reasoning,
+  };
+}
