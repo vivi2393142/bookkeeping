@@ -80,7 +80,6 @@ export function AccountsManager({
   const [archivedAccounts, setArchivedAccounts] = React.useState<AccountRow[]>(
     () => allInit.filter((a) => a.isArchived)
   );
-  const [showArchived, setShowArchived] = React.useState(false);
   const [editMode, setEditMode] = React.useState(false);
   const [draggedId, setDraggedId] = React.useState<string | null>(null);
   const accountsRef = React.useRef<AccountRow[]>(accounts);
@@ -147,7 +146,8 @@ export function AccountsManager({
   }
 
   const grouped = new Map<string, AccountRow[]>();
-  for (const row of accounts) {
+  const listForGrouping = editMode ? [...accounts, ...archivedAccounts] : accounts;
+  for (const row of listForGrouping) {
     const key =
       row.subtype ?? (row.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
     const list = grouped.get(key) ?? [];
@@ -377,10 +377,7 @@ export function AccountsManager({
                   )}
                 </div>
                 <div className="divide-y divide-[var(--border)]">
-                  {(editMode
-                    ? [...list, ...archivedAccounts.filter((a) => (a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK")) === subtype)]
-                    : list
-                  ).map((acc) => {
+                  {list.map((acc) => {
                     const bal = Number(acc.balanceTwd);
                     if (editMode) {
                       return (
@@ -518,50 +515,6 @@ export function AccountsManager({
               </section>
             );
           })}
-
-        {archivedAccounts.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => setShowArchived((v) => !v)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 text-xs text-[var(--text-secondary)]"
-            >
-              {showArchived ? (
-                <EyeOff className="h-3.5 w-3.5" />
-              ) : (
-                <Eye className="h-3.5 w-3.5" />
-              )}
-              {showArchived
-                ? "隱藏已封存帳戶"
-                : `顯示已封存帳戶 (${archivedAccounts.length})`}
-            </button>
-
-            {showArchived && (
-              <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] opacity-75">
-                <div className="divide-y divide-[var(--border)]">
-                  {archivedAccounts.map((acc) => (
-                    <div
-                      key={acc.id}
-                      className="flex items-center justify-between px-3.5 py-2.5 text-sm"
-                    >
-                      <span className="text-[var(--text-secondary)]">
-                        {acc.name}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRestore(acc)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        恢復
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        )}
 
         {/* Add Account Modal (Zero native <select>) */}
         {showAdd && (
