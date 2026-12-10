@@ -42,47 +42,57 @@ function formatMonthLabel(monthKey: string): string {
   return `${y} 年 ${m} 月`;
 }
 
-export function MonthLedgerView() {
+export function MonthLedgerView({
+  initialMonth,
+  initialItems,
+  initialReviewCount,
+}: {
+  initialMonth?: string;
+  initialItems?: TxRow[];
+  initialReviewCount?: number;
+} = {}) {
   const router = useRouter();
   const [month, setMonth] = React.useState(() => {
+    if (initialMonth) return initialMonth;
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   });
   const [showSearch, setShowSearch] = React.useState(false);
   const [query, setQuery] = React.useState("");
-  const [items, setItems] = React.useState<TxRow[]>([]);
-  const [reviewCount, setReviewCount] = React.useState(0);
-  const [loading, setLoading] = React.useState(true);
+  const [items, setItems] = React.useState<TxRow[]>(() => initialItems ?? []);
+  const [reviewCount, setReviewCount] = React.useState(
+    () => initialReviewCount ?? 0
+  );
+  const hasHydratedInitial = React.useRef(Boolean(initialItems));
 
   const touchStartX = React.useRef<number | null>(null);
   const touchStartY = React.useRef<number | null>(null);
 
   const load = React.useCallback(async (m: string, q: string) => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ limit: "300" });
-      if (q.trim()) params.set("q", q.trim());
-      else params.set("month", m);
+    const params = new URLSearchParams({ limit: "300" });
+    if (q.trim()) params.set("q", q.trim());
+    else params.set("month", m);
 
-      const [txRes, sumRes] = await Promise.all([
-        fetch(`/api/v1/transactions?${params.toString()}`),
-        fetch("/api/v1/accounts/summary"),
-      ]);
-      const txData = await txRes.json();
-      const sumData = await sumRes.json();
-      setItems(txData.transactions ?? []);
-      setReviewCount(Number(sumData.needsReviewCount ?? 0));
-    } finally {
-      setLoading(false);
-    }
+    const [txRes, sumRes] = await Promise.all([
+      fetch(`/api/v1/transactions?${params.toString()}`),
+      fetch("/api/v1/accounts/summary"),
+    ]);
+    const txData = await txRes.json();
+    const sumData = await sumRes.json();
+    setItems(txData.transactions ?? []);
+    setReviewCount(Number(sumData.needsReviewCount ?? 0));
   }, []);
 
   React.useEffect(() => {
+    if (hasHydratedInitial.current && month === initialMonth && !query) {
+      hasHydratedInitial.current = false;
+      return;
+    }
     const timer = setTimeout(() => {
       load(month, query);
-    }, 150);
+    }, 100);
     return () => clearTimeout(timer);
-  }, [month, query, load]);
+  }, [month, query, initialMonth, load]);
 
   function onTouchStart(e: React.TouchEvent) {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -209,11 +219,7 @@ export function MonthLedgerView() {
           </div>
         </div>
 
-        {loading ? (
-          <p className="py-10 text-center text-xs text-[var(--text-secondary)]">
-            載入中...
-          </p>
-        ) : groupedByDay.size === 0 ? (
+        {groupedByDay.size === 0 ? (
           <p className="py-12 text-center text-xs text-[var(--text-secondary)]">
             本月尚無紀錄（可左右滑動切換月份，或點右下角 + 記一筆）
           </p>
