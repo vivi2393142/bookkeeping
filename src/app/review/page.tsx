@@ -151,40 +151,50 @@ export default function ReviewPage() {
                   </p>
                 )}
 
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={edit.debitId}
-                    onChange={(e) =>
-                      setEdits({
-                        ...edits,
-                        [item.id]: { ...edit, debitId: e.target.value },
-                      })
-                    }
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
-                  >
-                    {expenseAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        分類：{a.name}
-                      </option>
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {expenseAccounts.slice(0, 12).map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() =>
+                          setEdits({
+                            ...edits,
+                            [item.id]: { ...edit, debitId: a.id },
+                          })
+                        }
+                        className={`rounded-md border px-2 py-1 text-xs ${
+                          edit.debitId === a.id
+                            ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
+                            : "border-[var(--border)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {a.name}
+                      </button>
                     ))}
-                  </select>
+                  </div>
 
-                  <select
-                    value={edit.creditId}
-                    onChange={(e) =>
-                      setEdits({
-                        ...edits,
-                        [item.id]: { ...edit, creditId: e.target.value },
-                      })
-                    }
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
-                  >
-                    {paymentAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        帳戶：{a.name}
-                      </option>
+                  <div className="flex flex-wrap gap-1.5">
+                    {paymentAccounts.slice(0, 10).map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() =>
+                          setEdits({
+                            ...edits,
+                            [item.id]: { ...edit, creditId: a.id },
+                          })
+                        }
+                        className={`rounded-md border px-2 py-1 text-xs ${
+                          edit.creditId === a.id
+                            ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
+                            : "border-[var(--border)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {a.name}
+                      </button>
                     ))}
-                  </select>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between pt-1">

@@ -89,7 +89,7 @@ export default function ReceivablesPage() {
   }
 
   return (
-    <AppShell title="代墊款">
+    <AppShell title="應收應付">
       <div className="flex flex-col gap-3">
         {message && (
           <div className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium text-[var(--status-success)]">
@@ -147,18 +147,23 @@ export default function ReceivablesPage() {
         )}
 
         {selectedIds.size > 0 && (
-          <div className="sticky bottom-20 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between">
-            <select
-              value={targetAccountId}
-              onChange={(e) => setTargetAccountId(e.target.value)}
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium"
-            >
+          <div className="sticky bottom-20 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg">
+            <div className="flex flex-wrap gap-1.5">
               {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  入帳至：{a.name}
-                </option>
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setTargetAccountId(a.id)}
+                  className={`rounded-md border px-2.5 py-1 text-xs ${
+                    targetAccountId === a.id
+                      ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
+                      : "border-[var(--border)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {a.name}
+                </button>
               ))}
-            </select>
+            </div>
             <button
               type="button"
               onClick={settleSelected}

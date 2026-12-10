@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import {
   ACCOUNT_SUBTYPES,
   accounts,
+  creditCardConfigs,
   journalEntries,
 } from "@/lib/db/schema";
 
@@ -15,6 +16,15 @@ const UpdateAccountSchema = z.object({
   currency: z.string().length(3).optional(),
   includeInTotal: z.boolean().optional(),
   isArchived: z.boolean().optional(),
+  creditCardConfig: z
+    .object({
+      creditLimit: z.number().int().min(0).default(0),
+      statementClosingDay: z.number().int().min(1).max(31),
+      paymentDueDay: z.number().int().min(1).max(31),
+      autoDebitAccountId: z.string().nullable().optional(),
+      autoDebitEnabled: z.boolean().default(false),
+    })
+    .optional(),
 });
 
 export async function PATCH(
@@ -47,6 +57,29 @@ export async function PATCH(
     })
     .where(eq(accounts.id, id));
 
+  if (d.creditCardConfig) {
+    await db
+      .insert(creditCardConfigs)
+      .values({
+        accountId: id,
+        creditLimit: d.creditCardConfig.creditLimit,
+        statementClosingDay: d.creditCardConfig.statementClosingDay,
+        paymentDueDay: d.creditCardConfig.paymentDueDay,
+        autoDebitAccountId: d.creditCardConfig.autoDebitAccountId ?? null,
+        autoDebitEnabled: d.creditCardConfig.autoDebitEnabled,
+      })
+      .onConflictDoUpdate({
+        target: creditCardConfigs.accountId,
+        set: {
+          creditLimit: d.creditCardConfig.creditLimit,
+          statementClosingDay: d.creditCardConfig.statementClosingDay,
+          paymentDueDay: d.creditCardConfig.paymentDueDay,
+          autoDebitAccountId: d.creditCardConfig.autoDebitAccountId ?? null,
+          autoDebitEnabled: d.creditCardConfig.autoDebitEnabled,
+        },
+      });
+  }
+
   return NextResponse.json({ ok: true });
 }
 
@@ -71,7 +104,6 @@ export async function DELETE(
     return NextResponse.json({ deleted: true, archived: false });
   }
 
-  // Preserve double-entry integrity by archiving accounts with existing history
   await db
     .update(accounts)
     .set({ isArchived: true, updatedAt: new Date().toISOString() })

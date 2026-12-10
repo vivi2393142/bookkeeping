@@ -4,22 +4,43 @@ import * as React from "react";
 import { Eye, EyeOff, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
+interface CreditCardConfigRow {
+  creditLimit: number;
+  statementClosingDay: number;
+  paymentDueDay: number;
+  autoDebitAccountId: string | null;
+  autoDebitEnabled: boolean;
+}
+
 interface AccountRow {
   id: string;
   name: string;
   type: "ASSET" | "LIABILITY" | "INCOME" | "EXPENSE" | "EQUITY";
-  subtype: "CASH" | "BANK" | "CREDIT_CARD" | "LOAN" | "RECEIVABLE" | "INVESTMENT" | null;
+  subtype:
+    | "CASH"
+    | "BANK"
+    | "CREDIT_CARD"
+    | "LOAN"
+    | "RECEIVABLE"
+    | "INVESTMENT"
+    | null;
   currency: string;
   includeInTotal: boolean;
   isArchived: boolean;
   balanceTwd: number;
+  creditCardConfig: CreditCardConfigRow | null;
+  cycleSummary: {
+    thisCycleSpent: number;
+    nextCycleSpent: number;
+    thisMonthKey: string;
+  } | null;
 }
 
 const SUBTYPE_LABELS: Record<string, string> = {
   CASH: "現金",
   BANK: "銀行帳戶",
   CREDIT_CARD: "信用卡",
-  RECEIVABLE: "應收代墊款",
+  RECEIVABLE: "應收應付款",
   INVESTMENT: "投資帳戶",
   LOAN: "貸款",
 };
@@ -28,28 +49,46 @@ const SUBTYPE_OPTIONS = [
   { value: "CASH", label: "現金", type: "ASSET" },
   { value: "BANK", label: "銀行帳戶", type: "ASSET" },
   { value: "CREDIT_CARD", label: "信用卡", type: "LIABILITY" },
-  { value: "RECEIVABLE", label: "應收代墊款", type: "ASSET" },
+  { value: "RECEIVABLE", label: "應收應付款", type: "ASSET" },
   { value: "INVESTMENT", label: "投資帳戶", type: "ASSET" },
   { value: "LOAN", label: "貸款", type: "LIABILITY" },
 ] as const;
 
+const CURRENCIES = ["TWD", "USD", "JPY", "GBP", "EUR", "HKD"] as const;
+
 export function AccountsManager() {
   const [accounts, setAccounts] = React.useState<AccountRow[]>([]);
-  const [archivedAccounts, setArchivedAccounts] = React.useState<AccountRow[]>([]);
+  const [archivedAccounts, setArchivedAccounts] = React.useState<AccountRow[]>(
+    []
+  );
   const [showArchived, setShowArchived] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [message, setMessage] = React.useState<string | null>(null);
 
+  // Add modal state
   const [showAdd, setShowAdd] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [newSubtype, setNewSubtype] =
     React.useState<(typeof SUBTYPE_OPTIONS)[number]["value"]>("BANK");
-  const [newCurrency, setNewCurrency] = React.useState("TWD");
+  const [newCurrency, setNewCurrency] = React.useState<string>("TWD");
+  const [newOpeningBalance, setNewOpeningBalance] = React.useState("");
   const [newInclude, setNewInclude] = React.useState(true);
+  const [newClosingDay, setNewClosingDay] = React.useState("27");
+  const [newDueDay, setNewDueDay] = React.useState("13");
+  const [newLimit, setNewLimit] = React.useState("100000");
+  const [newAutoDebitAcc, setNewAutoDebitAcc] = React.useState("");
+  const [newAutoDebitOn, setNewAutoDebitOn] = React.useState(false);
+  const [pickingSubtype, setPickingSubtype] = React.useState(false);
 
+  // Edit modal state
   const [editing, setEditing] = React.useState<AccountRow | null>(null);
   const [editName, setEditName] = React.useState("");
   const [editInclude, setEditInclude] = React.useState(true);
+  const [editClosingDay, setEditClosingDay] = React.useState("27");
+  const [editDueDay, setEditDueDay] = React.useState("13");
+  const [editLimit, setEditLimit] = React.useState("100000");
+  const [editAutoDebitAcc, setEditAutoDebitAcc] = React.useState("");
+  const [editAutoDebitOn, setEditAutoDebitOn] = React.useState(false);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -69,6 +108,10 @@ export function AccountsManager() {
   React.useEffect(() => {
     load();
   }, [load]);
+
+  const bankAccounts = accounts.filter(
+    (a) => a.type === "ASSET" && (a.subtype === "BANK" || a.subtype === "CASH")
+  );
 
   let totalAssets = 0;
   let totalLiabilities = 0;
@@ -92,6 +135,10 @@ export function AccountsManager() {
     e.preventDefault();
     if (!newName.trim()) return;
     const opt = SUBTYPE_OPTIONS.find((o) => o.value === newSubtype)!;
+    const opening = newOpeningBalance.trim()
+      ? Math.round(Number(newOpeningBalance))
+      : undefined;
+
     const res = await fetch("/api/v1/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -101,11 +148,30 @@ export function AccountsManager() {
         subtype: opt.value,
         currency: newCurrency,
         includeInTotal: newInclude,
+        openingBalance:
+          opening !== undefined && Number.isFinite(opening) ? opening : undefined,
+        creditCardConfig:
+          opt.value === "CREDIT_CARD"
+            ? {
+                creditLimit: Math.max(0, Math.round(Number(newLimit) || 0)),
+                statementClosingDay: Math.min(
+                  31,
+                  Math.max(1, Math.round(Number(newClosingDay) || 27))
+                ),
+                paymentDueDay: Math.min(
+                  31,
+                  Math.max(1, Math.round(Number(newDueDay) || 13))
+                ),
+                autoDebitAccountId: newAutoDebitAcc || null,
+                autoDebitEnabled: newAutoDebitOn,
+              }
+            : undefined,
       }),
     });
     if (res.ok) {
       setShowAdd(false);
       setNewName("");
+      setNewOpeningBalance("");
       setNewInclude(true);
       setMessage("已新增帳戶");
       load();
@@ -121,6 +187,22 @@ export function AccountsManager() {
       body: JSON.stringify({
         name: editName.trim(),
         includeInTotal: editInclude,
+        creditCardConfig:
+          editing.subtype === "CREDIT_CARD"
+            ? {
+                creditLimit: Math.max(0, Math.round(Number(editLimit) || 0)),
+                statementClosingDay: Math.min(
+                  31,
+                  Math.max(1, Math.round(Number(editClosingDay) || 27))
+                ),
+                paymentDueDay: Math.min(
+                  31,
+                  Math.max(1, Math.round(Number(editDueDay) || 13))
+                ),
+                autoDebitAccountId: editAutoDebitAcc || null,
+                autoDebitEnabled: editAutoDebitOn,
+              }
+            : undefined,
       }),
     });
     if (res.ok) {
@@ -158,7 +240,10 @@ export function AccountsManager() {
       headerRight={
         <button
           type="button"
-          onClick={() => setShowAdd(true)}
+          onClick={() => {
+            setShowAdd(true);
+            setPickingSubtype(false);
+          }}
           aria-label="新增帳戶"
           className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
@@ -199,56 +284,101 @@ export function AccountsManager() {
             載入中...
           </p>
         ) : (
-          Array.from(grouped.entries()).map(([subtype, list]) => (
-            <section
-              key={subtype}
-              className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
-            >
-              <div className="border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5">
-                <span className="text-xs font-medium text-[var(--text-secondary)]">
-                  {SUBTYPE_LABELS[subtype] ?? subtype}
-                </span>
-              </div>
-              <div className="divide-y divide-[var(--border)]">
-                {list.map((acc) => {
-                  const bal = Number(acc.balanceTwd);
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => {
-                        setEditing(acc);
-                        setEditName(acc.name);
-                        setEditInclude(acc.includeInTotal);
-                      }}
-                      className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-[var(--surface-subtle)]"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span>{acc.name}</span>
-                        {!acc.includeInTotal && (
-                          <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                            不計總額
+          Array.from(grouped.entries()).map(([subtype, list]) => {
+            const isCardGroup = subtype === "CREDIT_CARD";
+            return (
+              <section
+                key={subtype}
+                className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">
+                    {SUBTYPE_LABELS[subtype] ?? subtype}
+                  </span>
+                  {isCardGroup && (
+                    <div className="grid w-40 grid-cols-2 text-right text-[11px] text-[var(--text-secondary)]">
+                      <span>這月份</span>
+                      <span>下月份</span>
+                    </div>
+                  )}
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {list.map((acc) => {
+                    const bal = Number(acc.balanceTwd);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => {
+                          setEditing(acc);
+                          setEditName(acc.name);
+                          setEditInclude(acc.includeInTotal);
+                          setEditClosingDay(
+                            String(
+                              acc.creditCardConfig?.statementClosingDay ?? 27
+                            )
+                          );
+                          setEditDueDay(
+                            String(acc.creditCardConfig?.paymentDueDay ?? 13)
+                          );
+                          setEditLimit(
+                            String(acc.creditCardConfig?.creditLimit ?? 100000)
+                          );
+                          setEditAutoDebitAcc(
+                            acc.creditCardConfig?.autoDebitAccountId ?? ""
+                          );
+                          setEditAutoDebitOn(
+                            acc.creditCardConfig?.autoDebitEnabled ?? false
+                          );
+                        }}
+                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-[var(--surface-subtle)]"
+                      >
+                        <div className="min-w-0 flex-1 pr-2">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate">{acc.name}</span>
+                            {!acc.includeInTotal && (
+                              <span className="shrink-0 rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                                不計總額
+                              </span>
+                            )}
+                          </div>
+                          {isCardGroup && acc.creditCardConfig && (
+                            <p className="text-[11px] text-[var(--text-secondary)]">
+                              結帳 {acc.creditCardConfig.statementClosingDay} 日 ·
+                              繳款 {acc.creditCardConfig.paymentDueDay} 日
+                            </p>
+                          )}
+                        </div>
+
+                        {isCardGroup && acc.cycleSummary ? (
+                          <div className="tabular-nums grid w-40 grid-cols-2 text-right text-xs font-medium">
+                            <span className="text-[var(--status-alert)]">
+                              $ {acc.cycleSummary.thisCycleSpent.toLocaleString()}
+                            </span>
+                            <span className="text-[var(--text-secondary)]">
+                              $ {acc.cycleSummary.nextCycleSpent.toLocaleString()}
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            className={`tabular-nums font-medium ${
+                              acc.type === "LIABILITY" && bal < 0
+                                ? "text-[var(--status-alert)]"
+                                : ""
+                            }`}
+                          >
+                            {bal.toLocaleString()}
                           </span>
                         )}
-                      </div>
-                      <span
-                        className={`tabular-nums font-medium ${
-                          acc.type === "LIABILITY" && bal < 0
-                            ? "text-[var(--status-alert)]"
-                            : ""
-                        }`}
-                      >
-                        {bal.toLocaleString()}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })
         )}
 
-        {/* Archived accounts toggle & restore */}
         {archivedAccounts.length > 0 && (
           <div className="flex flex-col gap-2">
             <button
@@ -293,17 +423,55 @@ export function AccountsManager() {
           </div>
         )}
 
-        {/* Add Account Modal */}
+        {/* Add Account Modal (Zero native <select>) */}
         {showAdd && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
             <form
               onSubmit={handleCreate}
-              className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+              className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:rounded-2xl"
             >
-              <h3 className="text-base font-semibold">新增資產／負債帳戶</h3>
+              <h3 className="text-base font-semibold">新增帳戶</h3>
               <div className="mt-4 flex flex-col gap-3">
-                <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-                  <span>帳戶名稱</span>
+                {/* Custom Group Picker */}
+                <div className="flex items-center justify-between border-b border-[var(--border)] py-2 text-sm">
+                  <span className="w-20 text-xs text-[var(--text-secondary)]">
+                    群組
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPickingSubtype((v) => !v)}
+                    className="flex-1 text-left font-medium text-[var(--accent)]"
+                  >
+                    {SUBTYPE_OPTIONS.find((o) => o.value === newSubtype)?.label}
+                  </button>
+                </div>
+
+                {pickingSubtype && (
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--surface-subtle)] p-2">
+                    {SUBTYPE_OPTIONS.map((o) => (
+                      <button
+                        key={o.value}
+                        type="button"
+                        onClick={() => {
+                          setNewSubtype(o.value);
+                          setPickingSubtype(false);
+                        }}
+                        className={`rounded-lg py-2 text-xs font-medium ${
+                          newSubtype === o.value
+                            ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                            : "bg-[var(--surface)] text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
+                  <span className="w-20 text-xs text-[var(--text-secondary)]">
+                    名稱
+                  </span>
                   <input
                     type="text"
                     required
@@ -311,48 +479,130 @@ export function AccountsManager() {
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="例如：國泰 CUBE、玉山活存"
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                    className="flex-1 bg-transparent outline-none"
                   />
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-                    <span>類型</span>
-                    <select
-                      value={newSubtype}
-                      onChange={(e) =>
-                        setNewSubtype(
-                          e.target.value as (typeof SUBTYPE_OPTIONS)[number]["value"]
-                        )
-                      }
-                      className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-sm text-[var(--text-primary)]"
-                    >
-                      {SUBTYPE_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-                    <span>幣別</span>
-                    <select
-                      value={newCurrency}
-                      onChange={(e) => setNewCurrency(e.target.value)}
-                      className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-sm text-[var(--text-primary)]"
-                    >
-                      {["TWD", "USD", "JPY", "GBP", "EUR", "HKD"].map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
                 </div>
 
-                <label className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-                  <span>計入淨總額（Include in Total）</span>
+                <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
+                  <span className="w-20 text-xs text-[var(--text-secondary)]">
+                    起始金額
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={newOpeningBalance}
+                    onChange={(e) => setNewOpeningBalance(e.target.value)}
+                    placeholder="0（負債／貸款請填負數）"
+                    className="tabular-nums flex-1 bg-transparent outline-none"
+                  />
+                </div>
+
+                {/* Currency Pills */}
+                <div className="flex items-center gap-2 border-b border-[var(--border)] py-2">
+                  <span className="w-20 shrink-0 text-xs text-[var(--text-secondary)]">
+                    貨幣
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CURRENCIES.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setNewCurrency(c)}
+                        className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                          newCurrency === c
+                            ? "border-[var(--accent)] text-[var(--accent)]"
+                            : "border-[var(--border)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Credit Card specific fields */}
+                {newSubtype === "CREDIT_CARD" && (
+                  <div className="flex flex-col gap-2.5 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs">
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[var(--text-secondary)]">
+                          結帳日 (日)
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={newClosingDay}
+                          onChange={(e) => setNewClosingDay(e.target.value)}
+                          className="tabular-nums rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[var(--text-secondary)]">
+                          繳款日 (日)
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={newDueDay}
+                          onChange={(e) => setNewDueDay(e.target.value)}
+                          className="tabular-nums rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[var(--text-secondary)]">
+                          信用額度
+                        </span>
+                        <input
+                          type="number"
+                          value={newLimit}
+                          onChange={(e) => setNewLimit(e.target.value)}
+                          className="tabular-nums rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[var(--text-secondary)]">
+                        扣款銀行帳戶
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {bankAccounts.map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() =>
+                              setNewAutoDebitAcc(
+                                newAutoDebitAcc === b.id ? "" : b.id
+                              )
+                            }
+                            className={`rounded-md border px-2 py-1 ${
+                              newAutoDebitAcc === b.id
+                                ? "border-[var(--accent)] bg-[var(--surface)] font-semibold text-[var(--accent)]"
+                                : "border-[var(--border)] text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            {b.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex items-center justify-between">
+                      <span>到期自動產生待確認扣款</span>
+                      <input
+                        type="checkbox"
+                        checked={newAutoDebitOn}
+                        onChange={(e) => setNewAutoDebitOn(e.target.checked)}
+                        className="h-4 w-4 accent-[var(--accent)]"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <label className="flex items-center justify-between py-1 text-xs text-[var(--text-secondary)]">
+                  <span>包括在總額內</span>
                   <input
                     type="checkbox"
                     checked={newInclude}
@@ -371,9 +621,9 @@ export function AccountsManager() {
                   </button>
                   <button
                     type="submit"
-                    className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
+                    className="rounded-xl bg-[var(--accent)] px-5 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
                   >
-                    新增
+                    儲存
                   </button>
                 </div>
               </div>
@@ -383,26 +633,108 @@ export function AccountsManager() {
 
         {/* Edit / Delete Account Modal */}
         {editing && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
             <form
               onSubmit={handleUpdate}
-              className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+              className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:rounded-2xl"
             >
               <h3 className="text-base font-semibold">編輯帳戶</h3>
               <div className="mt-4 flex flex-col gap-3">
-                <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-                  <span>帳戶名稱</span>
+                <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
+                  <span className="w-20 text-xs text-[var(--text-secondary)]">
+                    名稱
+                  </span>
                   <input
                     type="text"
                     required
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                    className="flex-1 bg-transparent outline-none"
                   />
-                </label>
+                </div>
 
-                <label className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-                  <span>計入淨總額</span>
+                {editing.subtype === "CREDIT_CARD" && (
+                  <div className="flex flex-col gap-2.5 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs">
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[var(--text-secondary)]">
+                          結帳日 (日)
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={editClosingDay}
+                          onChange={(e) => setEditClosingDay(e.target.value)}
+                          className="tabular-nums rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[var(--text-secondary)]">
+                          繳款日 (日)
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={editDueDay}
+                          onChange={(e) => setEditDueDay(e.target.value)}
+                          className="tabular-nums rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[var(--text-secondary)]">
+                          信用額度
+                        </span>
+                        <input
+                          type="number"
+                          value={editLimit}
+                          onChange={(e) => setEditLimit(e.target.value)}
+                          className="tabular-nums rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[var(--text-secondary)]">
+                        扣款銀行帳戶
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {bankAccounts.map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() =>
+                              setEditAutoDebitAcc(
+                                editAutoDebitAcc === b.id ? "" : b.id
+                              )
+                            }
+                            className={`rounded-md border px-2 py-1 ${
+                              editAutoDebitAcc === b.id
+                                ? "border-[var(--accent)] bg-[var(--surface)] font-semibold text-[var(--accent)]"
+                                : "border-[var(--border)] text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            {b.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex items-center justify-between">
+                      <span>自動付款</span>
+                      <input
+                        type="checkbox"
+                        checked={editAutoDebitOn}
+                        onChange={(e) => setEditAutoDebitOn(e.target.checked)}
+                        className="h-4 w-4 accent-[var(--accent)]"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <label className="flex items-center justify-between py-1 text-xs text-[var(--text-secondary)]">
+                  <span>包括在總額內</span>
                   <input
                     type="checkbox"
                     checked={editInclude}
@@ -430,7 +762,7 @@ export function AccountsManager() {
                     </button>
                     <button
                       type="submit"
-                      className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
+                      className="rounded-xl bg-[var(--accent)] px-5 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
                     >
                       儲存
                     </button>

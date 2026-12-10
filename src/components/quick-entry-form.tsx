@@ -458,32 +458,39 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
         </div>
 
         {kind === "TRANSFER" && enableFee && (
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] py-2 text-xs">
-            <span className="w-14 shrink-0 text-[var(--text-secondary)]">
-              手續費
-            </span>
-            <input
-              type="number"
-              inputMode="numeric"
-              value={feeAmount}
-              onFocus={() => setActiveDock("none")}
-              onChange={(e) => setFeeAmount(e.target.value)}
-              placeholder="15"
-              className="tabular-nums w-20 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-right font-medium"
-            />
-            <select
-              value={feeExpenseId}
-              onChange={(e) => setFeeExpenseId(e.target.value)}
-              className="flex-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-xs"
-            >
+          <div className="flex flex-col gap-2 border-b border-[var(--border)] py-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="w-14 shrink-0 text-[var(--text-secondary)]">
+                手續費
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={feeAmount}
+                onFocus={() => setActiveDock("none")}
+                onChange={(e) => setFeeAmount(e.target.value)}
+                placeholder="15"
+                className="tabular-nums flex-1 bg-transparent text-right font-semibold outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5 pl-14">
               {accounts
-                .filter((a) => a.type === "EXPENSE")
+                .filter((a) => a.type === "EXPENSE" && !a.parentId)
                 .map((a) => (
-                  <option key={a.id} value={a.id}>
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => setFeeExpenseId(a.id)}
+                    className={`rounded-md border px-2 py-1 text-[11px] ${
+                      feeExpenseId === a.id
+                        ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
+                        : "border-[var(--border)] text-[var(--text-secondary)]"
+                    }`}
+                  >
                     {a.name}
-                  </option>
+                  </button>
                 ))}
-            </select>
+            </div>
           </div>
         )}
 
@@ -622,7 +629,7 @@ export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
       {kind === "EXPENSE" && (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
           <label className="flex cursor-pointer items-center justify-between text-xs font-medium">
-            <span>轉為代墊款 (AR) 拆帳</span>
+            <span>轉為應收應付拆帳</span>
             <input
               type="checkbox"
               checked={enableAr}

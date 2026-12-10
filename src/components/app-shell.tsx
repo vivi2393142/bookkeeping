@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  CheckSquare,
+  BarChart3,
   HandCoins,
   ListOrdered,
   Plus,
@@ -19,9 +19,9 @@ import {
 
 const NAV_ITEMS = [
   { href: "/", label: "明細", icon: ListOrdered },
+  { href: "/stats", label: "統計", icon: BarChart3 },
   { href: "/accounts", label: "資產", icon: Wallet },
-  { href: "/review", label: "待確認", icon: CheckSquare },
-  { href: "/receivables", label: "代墊款", icon: HandCoins },
+  { href: "/receivables", label: "應收應付", icon: HandCoins },
   { href: "/settings", label: "設定", icon: Settings },
 ] as const;
 

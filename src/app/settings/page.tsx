@@ -3,12 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  CheckSquare,
   ChevronRight,
   Coins,
   DatabaseBackup,
   FileSpreadsheet,
   FolderTree,
+  Repeat,
   Smartphone,
+  Wallet,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AppShell } from "@/components/app-shell";
@@ -18,10 +21,28 @@ const MENU_GROUPS = [
     title: "類別與帳戶",
     items: [
       {
+        href: "/accounts",
+        label: "資產設定",
+        desc: "新增／編輯帳戶、信用卡結帳與自動付款",
+        icon: Wallet,
+      },
+      {
         href: "/settings/categories",
         label: "收支類別",
         desc: "管理支出／收入大項目與子類別",
         icon: FolderTree,
+      },
+      {
+        href: "/settings/recurring",
+        label: "重複設定",
+        desc: "設定每月固定支出、學貸本息與定期定額",
+        icon: Repeat,
+      },
+      {
+        href: "/review",
+        label: "待確認紀錄",
+        desc: "檢視自動推播或待核對交易",
+        icon: CheckSquare,
       },
     ],
   },
