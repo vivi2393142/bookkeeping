@@ -177,7 +177,7 @@ export function MonthLedgerView({
         )}
 
         {!query && (
-          <div className="flex flex-col gap-2">
+          <div className="relative">
             <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
               <button
                 type="button"
@@ -205,12 +205,14 @@ export function MonthLedgerView({
             </div>
 
             {showMonthPicker && (
-              <PeriodPickerPopover
-                mode="month"
-                refDate={`${month}-01`}
-                onSelectDate={(next) => setMonth(next.slice(0, 7))}
-                onClose={() => setShowMonthPicker(false)}
-              />
+              <div className="absolute inset-x-0 top-full z-40 mt-1.5">
+                <PeriodPickerPopover
+                  mode="month"
+                  refDate={`${month}-01`}
+                  onSelectDate={(next) => setMonth(next.slice(0, 7))}
+                  onClose={() => setShowMonthPicker(false)}
+                />
+              </div>
             )}
           </div>
         )}

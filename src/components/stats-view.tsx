@@ -125,7 +125,7 @@ export function StatsView({
         </div>
 
         {period !== "all" && (
-          <div className="flex flex-col gap-2">
+          <div className="relative">
             <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
               <button
                 type="button"
@@ -153,12 +153,14 @@ export function StatsView({
             </div>
 
             {showPicker && (
-              <PeriodPickerPopover
-                mode={period}
-                refDate={refDate}
-                onSelectDate={(next) => setRefDate(next)}
-                onClose={() => setShowPicker(false)}
-              />
+              <div className="absolute inset-x-0 top-full z-40 mt-1.5">
+                <PeriodPickerPopover
+                  mode={period}
+                  refDate={refDate}
+                  onSelectDate={(next) => setRefDate(next)}
+                  onClose={() => setShowPicker(false)}
+                />
+              </div>
             )}
           </div>
         )}
