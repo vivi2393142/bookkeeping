@@ -2,15 +2,29 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Delete,
+  Layers,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { enqueueOfflineMutation } from "@/lib/offline/queue";
 
 interface AccountOption {
   id: string;
+  parentId: string | null;
   name: string;
   type: "ASSET" | "LIABILITY" | "INCOME" | "EXPENSE" | "EQUITY";
   subtype: string | null;
   currency: string;
+  isArchived?: boolean;
 }
 
 interface ExchangeRateOption {
@@ -23,28 +37,112 @@ interface ArSplitDraft {
   amountTwd: string;
 }
 
-export function QuickEntryForm({
-  onSuccess,
-}: {
-  onSuccess?: () => void;
-}) {
-  const router = useRouter();
-  const amountRef = React.useRef<HTMLInputElement>(null);
+type ActiveDock = "date" | "amount" | "category" | "from" | "to" | "none";
 
-  const [kind, setKind] = React.useState<"EXPENSE" | "INCOME" | "TRANSFER">("EXPENSE");
-  const [amount, setAmount] = React.useState("");
+const CURRENCY_PILLS = [
+  "TWD",
+  "USD",
+  "JPY",
+  "GBP",
+  "EUR",
+  "HKD",
+  "CNY",
+  "KRW",
+  "THB",
+  "PHP",
+  "AUD",
+] as const;
+
+const SUBTYPE_LABELS: Record<string, string> = {
+  CASH: "現金",
+  CREDIT_CARD: "信用卡",
+  BANK: "銀行帳戶",
+  RECEIVABLE: "應收代墊款",
+  INVESTMENT: "投資",
+  LOAN: "貸款",
+};
+
+function formatDateDisplay(d: Date): string {
+  const days = ["日", "一", "二", "三", "四", "五", "六"];
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${y}/${m}/${day}（${days[d.getDay()]}）${hh}:${mm}`;
+}
+
+function evaluateCalcExpression(expr: string): string {
+  const cleaned = expr.replace(/×/g, "*").replace(/÷/g, "/").trim();
+  if (!cleaned) return "0";
+  if (!/^[\d.+\-*/\s]+$/.test(cleaned)) return expr;
+  try {
+    // Tokenize numbers and + - * / safely without eval
+    const tokens = cleaned.match(/(\d+(?:\.\d+)?|[+\-*/])/g);
+    if (!tokens || tokens.length === 0) return "0";
+    // First pass: * and /
+    const stack: Array<number | string> = [];
+    let i = 0;
+    while (i < tokens.length) {
+      const t = tokens[i]!;
+      if (t === "*" || t === "/") {
+        const prev = Number(stack.pop() ?? 0);
+        const next = Number(tokens[i + 1] ?? 0);
+        if (t === "/" && next === 0) return "0";
+        stack.push(t === "*" ? prev * next : prev / next);
+        i += 2;
+      } else if (t === "+" || t === "-") {
+        stack.push(t);
+        i += 1;
+      } else {
+        stack.push(Number(t));
+        i += 1;
+      }
+    }
+    let result = Number(stack[0] ?? 0);
+    for (let j = 1; j < stack.length; j += 2) {
+      const op = stack[j];
+      const val = Number(stack[j + 1] ?? 0);
+      if (op === "+") result += val;
+      else if (op === "-") result -= val;
+    }
+    if (!Number.isFinite(result)) return "0";
+    return String(Math.round(result * 100) / 100);
+  } catch {
+    return expr;
+  }
+}
+
+export function QuickEntryForm({ onSuccess }: { onSuccess?: () => void }) {
+  const router = useRouter();
+
+  const [kind, setKind] = React.useState<"EXPENSE" | "INCOME" | "TRANSFER">(
+    "EXPENSE"
+  );
+  const [activeDock, setActiveDock] = React.useState<ActiveDock>("amount");
+
+  const [selectedDate, setSelectedDate] = React.useState<Date>(
+    () => new Date()
+  );
+  const [calYear, setCalYear] = React.useState(() => new Date().getFullYear());
+  const [calMonth, setCalMonth] = React.useState(() => new Date().getMonth());
+
+  const [expr, setExpr] = React.useState("");
   const [currency, setCurrency] = React.useState("TWD");
   const [baseAmountTwd, setBaseAmountTwd] = React.useState("");
-  const [description, setDescription] = React.useState("");
-  const [memo, setMemo] = React.useState("");
+
   const [fromAccountId, setFromAccountId] = React.useState("");
   const [toAccountId, setToAccountId] = React.useState("");
-  const [postedAt, setPostedAt] = React.useState(() => {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    return now.toISOString().slice(0, 16);
-  });
+  const [expandedCatParentId, setExpandedCatParentId] = React.useState<
+    string | null
+  >(null);
+  const [groupAccounts, setGroupAccounts] = React.useState(false);
+  const [expandedSubtype, setExpandedSubtype] = React.useState<string | null>(
+    "CASH"
+  );
 
+  const [description, setDescription] = React.useState("");
+  const [memo, setMemo] = React.useState("");
   const [enableAr, setEnableAr] = React.useState(false);
   const [arSplits, setArSplits] = React.useState<ArSplitDraft[]>([
     { counterpartyName: "", amountTwd: "" },
@@ -56,18 +154,21 @@ export function QuickEntryForm({
   const [message, setMessage] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    amountRef.current?.focus();
     Promise.all([
       fetch("/api/v1/accounts").then((r) => r.json()),
       fetch("/api/v1/exchange-rates").then((r) => r.json()),
     ])
       .then(([accData, rateData]) => {
-        const list = (accData.accounts ?? []) as AccountOption[];
+        const list = ((accData.accounts ?? []) as AccountOption[]).filter(
+          (a) => !a.isArchived
+        );
         setAccounts(list);
         setRates((rateData.rates ?? []) as ExchangeRateOption[]);
 
         const cashOrBank = list.find(
-          (a) => (a.type === "ASSET" && a.subtype !== "RECEIVABLE") || a.type === "LIABILITY"
+          (a) =>
+            (a.type === "ASSET" && a.subtype !== "RECEIVABLE") ||
+            a.type === "LIABILITY"
         );
         const exp = list.find((a) => a.type === "EXPENSE");
         if (cashOrBank) setFromAccountId(cashOrBank.id);
@@ -76,7 +177,6 @@ export function QuickEntryForm({
       .catch(() => {});
   }, []);
 
-  // Re-pick sensible defaults when switching kind
   React.useEffect(() => {
     if (accounts.length === 0) return;
     const assetLiab = accounts.filter(
@@ -96,66 +196,90 @@ export function QuickEntryForm({
       if (assetLiab[1]) setToAccountId(assetLiab[1].id);
       setEnableAr(false);
     }
+    setExpandedCatParentId(null);
   }, [kind, accounts]);
 
-  // Auto-calculate TWD preview from reference FX rate when foreign currency changes
+  const numericAmount = Number(evaluateCalcExpression(expr) || "0");
+
   React.useEffect(() => {
     if (currency === "TWD") {
       setBaseAmountTwd("");
       return;
     }
-    const num = Number(amount);
     const rate = rates.find((r) => r.currency === currency)?.rateToTwd;
-    if (Number.isFinite(num) && num > 0 && rate) {
-      setBaseAmountTwd(String(Math.round(num * rate)));
+    if (Number.isFinite(numericAmount) && numericAmount > 0 && rate) {
+      setBaseAmountTwd(String(Math.round(numericAmount * rate)));
     }
-  }, [amount, currency, rates]);
+  }, [numericAmount, currency, rates]);
 
   const assetLiabAccounts = accounts.filter(
     (a) => a.type === "ASSET" || a.type === "LIABILITY"
   );
-  const expenseAccounts = accounts.filter((a) => a.type === "EXPENSE");
-  const incomeAccounts = accounts.filter((a) => a.type === "INCOME");
+  const categoryType = kind === "INCOME" ? "INCOME" : "EXPENSE";
+  const categoryAccounts = accounts.filter((a) => a.type === categoryType);
+  const parentCategories = categoryAccounts.filter((a) => !a.parentId);
 
-  const fromOptions =
-    kind === "INCOME" ? incomeAccounts : assetLiabAccounts;
-  const toOptions =
-    kind === "EXPENSE" ? expenseAccounts : assetLiabAccounts;
+  const selectedCatId = kind === "INCOME" ? fromAccountId : toAccountId;
+  const selectedAssetId = kind === "INCOME" ? toAccountId : fromAccountId;
+
+  const getAccountLabel = (id: string) => {
+    const acc = accounts.find((a) => a.id === id);
+    if (!acc) return "請選擇";
+    if (acc.parentId) {
+      const p = accounts.find((a) => a.id === acc.parentId);
+      return p ? `${p.name}/${acc.name}` : acc.name;
+    }
+    return acc.name;
+  };
 
   const totalTwdNum =
-    currency === "TWD" ? Number(amount || 0) : Number(baseAmountTwd || 0);
+    currency === "TWD" ? numericAmount : Number(baseAmountTwd || 0);
   const arTotalNum = enableAr
     ? arSplits.reduce((s, x) => s + (Number(x.amountTwd) || 0), 0)
     : 0;
   const personalBurden = Math.max(0, totalTwdNum - arTotalNum);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const numericAmount = Math.round(Number(amount));
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setMessage("請輸入有效金額");
+  function pressKey(key: string) {
+    if (key === "DEL") {
+      setExpr((prev) => prev.slice(0, -1));
+    } else if (key === "=") {
+      setExpr((prev) => evaluateCalcExpression(prev));
+    } else if (key === "DONE") {
+      setExpr((prev) => evaluateCalcExpression(prev));
+      setActiveDock(kind === "TRANSFER" ? "from" : "category");
+    } else {
+      setExpr((prev) => (prev === "0" ? key : prev + key));
+    }
+  }
+
+  async function saveTransaction(stayOnPage: boolean) {
+    const evaluated = Number(evaluateCalcExpression(expr));
+    if (!Number.isFinite(evaluated) || evaluated <= 0) {
+      setMessage("請輸入大於 0 的金額");
+      setActiveDock("amount");
       return;
     }
     if (!fromAccountId || !toAccountId) {
-      setMessage("請選擇帳戶與科目");
+      setMessage("請選擇帳戶與類別");
       return;
     }
 
     const payload = {
       kind,
-      postedAt: new Date(postedAt).toISOString(),
+      postedAt: selectedDate.toISOString(),
       description:
         description.trim() ||
-        toOptions.find((a) => a.id === toAccountId)?.name ||
-        "手動記帳",
+        (kind === "TRANSFER"
+          ? `${getAccountLabel(fromAccountId)} → ${getAccountLabel(toAccountId)}`
+          : getAccountLabel(kind === "INCOME" ? fromAccountId : toAccountId)),
       memo: memo.trim() || undefined,
       amount:
         currency === "TWD" || ["JPY", "KRW"].includes(currency)
-          ? numericAmount
-          : Math.round(Number(amount) * 100),
+          ? Math.round(evaluated)
+          : Math.round(evaluated * 100),
       currency,
       baseAmountTwd:
-        currency === "TWD" ? undefined : Math.round(Number(baseAmountTwd)),
+        currency === "TWD" ? undefined : Math.round(Number(baseAmountTwd || evaluated)),
       fromAccountId,
       toAccountId,
       arSplits:
@@ -175,30 +299,29 @@ export function QuickEntryForm({
     try {
       if (!navigator.onLine) {
         await enqueueOfflineMutation("/api/v1/transactions", payload);
-        setMessage("已離線暫存，網路恢復後將自動同步");
-        setAmount("");
+        setMessage("已離線暫存，連線後自動同步");
+      } else {
+        const res = await fetch("/api/v1/transactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "儲存失敗");
+      }
+
+      if (stayOnPage) {
+        setExpr("");
         setDescription("");
         setMemo("");
-        return;
+        setEnableAr(false);
+        setActiveDock("amount");
+        setMessage("已儲存，請繼續下一筆");
+      } else {
+        onSuccess?.();
+        router.push("/");
+        router.refresh();
       }
-
-      const res = await fetch("/api/v1/transactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error ?? "儲存失敗");
-      }
-
-      setAmount("");
-      setDescription("");
-      setMemo("");
-      setEnableAr(false);
-      setMessage("已成功記帳！");
-      onSuccess?.();
-      router.refresh();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "儲存失敗");
     } finally {
@@ -206,197 +329,274 @@ export function QuickEntryForm({
     }
   }
 
+  // Mini Calendar helpers
+  const firstDayOfMonth = new Date(calYear, calMonth, 1).getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const calCells: Array<number | null> = [
+    ...Array(firstDayOfMonth).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+
+  // Account grouping
+  const groupedAccounts = new Map<string, AccountOption[]>();
+  for (const a of assetLiabAccounts) {
+    const k = a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
+    const list = groupedAccounts.get(k) ?? [];
+    list.push(a);
+    groupedAccounts.set(k, list);
+  }
+
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="flex flex-col gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
-    >
-      {/* Kind switcher */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
+    <div className="flex flex-col gap-3">
+      {/* Kind tabs */}
+      <div className="grid grid-cols-3 gap-2">
         {(
           [
-            ["EXPENSE", "支出"],
             ["INCOME", "收入"],
+            ["EXPENSE", "支出"],
             ["TRANSFER", "轉帳"],
           ] as const
-        ).map(([val, label]) => (
-          <button
-            key={val}
-            type="button"
-            onClick={() => setKind(val)}
-            className={`rounded-lg py-2 text-sm font-medium transition-colors ${
-              kind === val
-                ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs"
-                : "text-[var(--text-secondary)]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+        ).map(([val, label]) => {
+          const active = kind === val;
+          return (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setKind(val)}
+              className={`rounded-lg border py-2 text-xs font-semibold transition-colors ${
+                active
+                  ? val === "EXPENSE"
+                    ? "border-[var(--status-alert)] text-[var(--status-alert)]"
+                    : val === "INCOME"
+                      ? "border-[var(--status-success)] text-[var(--status-success)]"
+                      : "border-[var(--text-primary)] text-[var(--text-primary)]"
+                  : "border-[var(--border)] text-[var(--text-secondary)]"
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Big auto-focused amount */}
-      <div className="flex items-end gap-2 border-b border-[var(--border)] pb-3">
-        <select
-          value={currency}
-          onChange={(e) => setCurrency(e.target.value)}
-          className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-sm font-medium text-[var(--text-primary)]"
+      {/* Money Manager Underline Form Rows */}
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1">
+        {/* Date */}
+        <button
+          type="button"
+          onClick={() => setActiveDock("date")}
+          className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+            activeDock === "date"
+              ? "border-[var(--accent)]"
+              : "border-[var(--border)]"
+          }`}
         >
-          {["TWD", "USD", "JPY", "GBP", "EUR", "HKD", "CNY", "KRW", "THB", "PHP", "AUD"].map(
-            (c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            )
-          )}
-        </select>
-        <input
-          ref={amountRef}
-          type="number"
-          step="any"
-          inputMode="decimal"
-          placeholder="0"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          className="tabular-nums w-full bg-transparent text-right text-3xl font-semibold text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]/40"
-        />
-      </div>
-
-      {currency !== "TWD" && (
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs">
-          <span className="text-[var(--text-secondary)]">
-            鎖定台幣金額 (NT$)
+          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+            日
           </span>
-          <input
-            type="number"
-            inputMode="numeric"
-            value={baseAmountTwd}
-            onChange={(e) => setBaseAmountTwd(e.target.value)}
-            placeholder="輸入實際請款台幣"
-            className="tabular-nums w-36 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-right font-medium text-[var(--text-primary)]"
-          />
-        </div>
-      )}
-
-      {/* Accounts */}
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-          <span>
-            {kind === "EXPENSE"
-              ? "付款帳戶"
-              : kind === "INCOME"
-                ? "收入類別"
-                : "轉出帳戶"}
+          <span className="tabular-nums font-medium">
+            {formatDateDisplay(selectedDate)}
           </span>
-          <select
-            value={fromAccountId}
-            onChange={(e) => setFromAccountId(e.target.value)}
-            className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2.5 text-sm text-[var(--text-primary)]"
-          >
-            {fromOptions.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        </button>
 
-        <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-          <span>
-            {kind === "EXPENSE"
-              ? "費用科目"
-              : kind === "INCOME"
-                ? "收款帳戶"
-                : "轉入帳戶"}
+        {/* Amount */}
+        <button
+          type="button"
+          onClick={() => setActiveDock("amount")}
+          className={`flex w-full items-center justify-between border-b py-2.5 text-left text-sm ${
+            activeDock === "amount"
+              ? "border-[var(--accent)]"
+              : "border-[var(--border)]"
+          }`}
+        >
+          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+            金額
           </span>
-          <select
-            value={toAccountId}
-            onChange={(e) => setToAccountId(e.target.value)}
-            className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2.5 text-sm text-[var(--text-primary)]"
-          >
-            {toOptions.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+          <div className="flex flex-1 items-baseline justify-between gap-2">
+            <span className="tabular-nums text-base font-semibold">
+              {expr || "0"}
+            </span>
+            <span className="text-xs text-[var(--text-secondary)]">
+              {currency}
+            </span>
+          </div>
+        </button>
 
-      {/* Description & Date */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-          <span>內容／商家</span>
+        {currency !== "TWD" && (
+          <div className="flex items-center justify-between border-b border-[var(--border)] py-2 text-xs">
+            <span className="text-[var(--text-secondary)]">
+              鎖定台幣 (NT$)
+            </span>
+            <input
+              type="number"
+              inputMode="numeric"
+              value={baseAmountTwd}
+              onFocus={() => setActiveDock("none")}
+              onChange={(e) => setBaseAmountTwd(e.target.value)}
+              className="tabular-nums w-28 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-right font-medium"
+            />
+          </div>
+        )}
+
+        {kind === "TRANSFER" ? (
+          <div className="relative border-b border-[var(--border)]">
+            <button
+              type="button"
+              onClick={() => setActiveDock("from")}
+              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+                activeDock === "from"
+                  ? "border-[var(--accent)]"
+                  : "border-[var(--border)]"
+              }`}
+            >
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+                由
+              </span>
+              <span className="font-medium">
+                {getAccountLabel(fromAccountId)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDock("to")}
+              className={`flex w-full items-center py-2.5 text-left text-sm ${
+                activeDock === "to" ? "text-[var(--accent)]" : ""
+              }`}
+            >
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+                至
+              </span>
+              <span className="font-medium">{getAccountLabel(toAccountId)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const tmp = fromAccountId;
+                setFromAccountId(toAccountId);
+                setToAccountId(tmp);
+              }}
+              aria-label="互換帳戶"
+              className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-1.5 text-[var(--text-secondary)]"
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Category */}
+            <button
+              type="button"
+              onClick={() => setActiveDock("category")}
+              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+                activeDock === "category"
+                  ? "border-[var(--accent)]"
+                  : "border-[var(--border)]"
+              }`}
+            >
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+                類別
+              </span>
+              <span className="font-medium">
+                {getAccountLabel(selectedCatId)}
+              </span>
+            </button>
+
+            {/* Asset */}
+            <button
+              type="button"
+              onClick={() =>
+                setActiveDock(kind === "INCOME" ? "to" : "from")
+              }
+              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+                activeDock === "from" || activeDock === "to"
+                  ? "border-[var(--accent)]"
+                  : "border-[var(--border)]"
+              }`}
+            >
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+                資產
+              </span>
+              <span className="font-medium">
+                {getAccountLabel(selectedAssetId)}
+              </span>
+            </button>
+          </>
+        )}
+
+        {/* Content & Memo */}
+        <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
+          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+            內容
+          </span>
           <input
             type="text"
-            placeholder="例如：午餐、全聯、高鐵"
+            placeholder="商家或消費內容..."
             value={description}
+            onFocus={() => setActiveDock("none")}
             onChange={(e) => setDescription(e.target.value)}
-            className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
+            className="w-full bg-transparent outline-none placeholder:text-[var(--text-secondary)]/50"
           />
-        </label>
+        </div>
 
-        <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-          <span>時間</span>
+        <div className="flex items-center py-2 text-sm">
+          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+            備忘錄
+          </span>
           <input
-            type="datetime-local"
-            value={postedAt}
-            onChange={(e) => setPostedAt(e.target.value)}
-            className="tabular-nums rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
+            type="text"
+            placeholder="選填備註..."
+            value={memo}
+            onFocus={() => setActiveDock("none")}
+            onChange={(e) => setMemo(e.target.value)}
+            className="w-full bg-transparent outline-none placeholder:text-[var(--text-secondary)]/50"
           />
-        </label>
+        </div>
       </div>
 
-      <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
-        <span>備註（選填）</span>
-        <input
-          type="text"
-          placeholder="補充說明..."
-          value={memo}
-          onChange={(e) => setMemo(e.target.value)}
-          className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
-        />
-      </label>
-
-      {/* AR Split Toggle */}
+      {/* AR Split Option */}
       {kind === "EXPENSE" && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
-          <label className="flex cursor-pointer items-center justify-between text-sm font-medium text-[var(--text-primary)]">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
+          <label className="flex cursor-pointer items-center justify-between text-xs font-medium">
             <span>轉為代墊款 (AR) 拆帳</span>
             <input
               type="checkbox"
               checked={enableAr}
-              onChange={(e) => setEnableAr(e.target.checked)}
+              onChange={(e) => {
+                setEnableAr(e.target.checked);
+                if (e.target.checked) setActiveDock("none");
+              }}
               className="h-4 w-4 accent-[var(--accent)]"
             />
           </label>
 
           {enableAr && (
-            <div className="mt-3 flex flex-col gap-2">
+            <div className="mt-2.5 flex flex-col gap-2">
               {arSplits.map((split, idx) => (
                 <div key={idx} className="flex items-center gap-2">
                   <input
                     type="text"
                     placeholder="對象（如：力萱）"
                     value={split.counterpartyName}
+                    onFocus={() => setActiveDock("none")}
                     onChange={(e) => {
                       const next = [...arSplits];
                       next[idx] = { ...split, counterpartyName: e.target.value };
                       setArSplits(next);
                     }}
-                    className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                    className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs"
                   />
                   <input
                     type="number"
                     inputMode="numeric"
-                    placeholder="代墊 NT$"
+                    placeholder="代墊金額"
                     value={split.amountTwd}
+                    onFocus={() => setActiveDock("none")}
                     onChange={(e) => {
                       const next = [...arSplits];
                       next[idx] = { ...split, amountTwd: e.target.value };
                       setArSplits(next);
                     }}
-                    className="tabular-nums w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-right text-sm text-[var(--text-primary)]"
+                    className="tabular-nums w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-right text-xs"
                   />
                   {arSplits.length > 1 && (
                     <button
@@ -404,15 +604,14 @@ export function QuickEntryForm({
                       onClick={() =>
                         setArSplits(arSplits.filter((_, i) => i !== idx))
                       }
-                      className="p-1 text-[var(--text-secondary)] hover:text-[var(--status-alert)]"
+                      className="p-1 text-[var(--text-secondary)]"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
               ))}
-
-              <div className="mt-1 flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
                 <button
                   type="button"
                   onClick={() =>
@@ -423,11 +622,11 @@ export function QuickEntryForm({
                   }
                   className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  新增分攤對象
+                  <Plus className="h-3 w-3" />
+                  新增對象
                 </button>
-                <span className="tabular-nums text-[var(--text-secondary)]">
-                  個人負擔：NT$ {personalBurden.toLocaleString()}
+                <span className="tabular-nums">
+                  個人負擔：{personalBurden.toLocaleString()}
                 </span>
               </div>
             </div>
@@ -436,19 +635,399 @@ export function QuickEntryForm({
       )}
 
       {message && (
-        <p className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-center text-xs font-medium text-[var(--text-primary)]">
+        <p className="rounded-lg bg-[var(--surface-subtle)] px-3 py-1.5 text-center text-xs font-medium text-[var(--text-primary)]">
           {message}
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={submitting}
-        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] py-3 text-sm font-semibold text-[var(--accent-foreground)] transition-opacity disabled:opacity-50"
-      >
-        <Check className="h-4 w-4" />
-        {submitting ? "儲存中..." : "完成記帳"}
-      </button>
-    </form>
+      {/* Save & Continue buttons */}
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => saveTransaction(false)}
+          className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] py-3 text-sm font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
+        >
+          <Check className="h-4 w-4" />
+          {submitting ? "儲存中..." : "儲存"}
+        </button>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => saveTransaction(true)}
+          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-3 text-sm font-medium disabled:opacity-50"
+        >
+          繼續
+        </button>
+      </div>
+
+      {/* Bottom Contextual Picker Dock */}
+      {activeDock !== "none" && (
+        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          {/* Dock Header */}
+          <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium">
+            <span>
+              {activeDock === "amount"
+                ? "金額"
+                : activeDock === "date"
+                  ? "選擇日期"
+                  : activeDock === "category"
+                    ? "類別"
+                    : activeDock === "from"
+                      ? kind === "TRANSFER"
+                        ? "由（轉出）"
+                        : "資產"
+                      : kind === "TRANSFER"
+                        ? "至（轉入）"
+                        : "資產"}
+            </span>
+            <div className="flex items-center gap-2">
+              {activeDock === "date" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const now = new Date();
+                    setSelectedDate(now);
+                    setCalYear(now.getFullYear());
+                    setCalMonth(now.getMonth());
+                  }}
+                  className="rounded px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]"
+                >
+                  今日
+                </button>
+              )}
+              {(activeDock === "from" || activeDock === "to") && (
+                <button
+                  type="button"
+                  onClick={() => setGroupAccounts((v) => !v)}
+                  title="切換平鋪／群組檢視"
+                  className={`rounded p-1 ${
+                    groupAccounts
+                      ? "bg-[var(--accent)] text-white"
+                      : "text-[var(--text-secondary)]"
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveDock("none")}
+                aria-label="收合面板"
+                className="p-0.5 text-[var(--text-secondary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Dock 1: Calculator Keypad + Currency Pills */}
+          {activeDock === "amount" && (
+            <div>
+              <div className="flex overflow-x-auto border-b border-[var(--border)]">
+                {CURRENCY_PILLS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCurrency(c)}
+                    className={`shrink-0 px-3.5 py-2 text-xs font-medium ${
+                      currency === c
+                        ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                        : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-4 divide-x divide-y divide-[var(--border)] text-center text-base font-medium">
+                {[
+                  "+",
+                  "-",
+                  "×",
+                  "÷",
+                  "7",
+                  "8",
+                  "9",
+                  "=",
+                  "4",
+                  "5",
+                  "6",
+                  ".",
+                  "1",
+                  "2",
+                  "3",
+                  "DEL",
+                  "00",
+                  "0",
+                  "000",
+                  "DONE",
+                ].map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => pressKey(k)}
+                    className={`flex h-12 items-center justify-center active:bg-[var(--surface-subtle)] ${
+                      k === "DONE"
+                        ? "bg-[var(--accent)] text-sm font-semibold text-[var(--accent-foreground)]"
+                        : ""
+                    }`}
+                  >
+                    {k === "DEL" ? (
+                      <Delete className="h-4 w-4" />
+                    ) : k === "DONE" ? (
+                      "確定"
+                    ) : (
+                      k
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Dock 2: Mini Calendar */}
+          {activeDock === "date" && (
+            <div className="p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (calMonth === 0) {
+                      setCalYear((y) => y - 1);
+                      setCalMonth(11);
+                    } else {
+                      setCalMonth((m) => m - 1);
+                    }
+                  }}
+                  className="p-1"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="tabular-nums text-xs font-semibold">
+                  {calYear} 年 {calMonth + 1} 月
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (calMonth === 11) {
+                      setCalYear((y) => y + 1);
+                      setCalMonth(0);
+                    } else {
+                      setCalMonth((m) => m + 1);
+                    }
+                  }}
+                  className="p-1"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[var(--text-secondary)]">
+                {["日", "一", "二", "三", "四", "五", "六"].map((d) => (
+                  <div key={d} className="py-1">
+                    {d}
+                  </div>
+                ))}
+                {calCells.map((day, idx) => {
+                  if (!day) return <div key={idx} />;
+                  const isSelected =
+                    selectedDate.getFullYear() === calYear &&
+                    selectedDate.getMonth() === calMonth &&
+                    selectedDate.getDate() === day;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        const next = new Date(selectedDate);
+                        next.setFullYear(calYear, calMonth, day);
+                        setSelectedDate(next);
+                      }}
+                      className={`tabular-nums rounded-lg py-1.5 text-xs ${
+                        isSelected
+                          ? "bg-[var(--accent)] font-semibold text-[var(--accent-foreground)]"
+                          : "hover:bg-[var(--surface-subtle)]"
+                      }`}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Dock 3: 3-column Category Grid with 2-level accordion */}
+          {activeDock === "category" && (
+            <div className="flex flex-col">
+              <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
+                {parentCategories.map((parent) => {
+                  const children = categoryAccounts.filter(
+                    (c) => c.parentId === parent.id
+                  );
+                  const isExpanded = expandedCatParentId === parent.id;
+                  const isSelected = selectedCatId === parent.id;
+                  return (
+                    <button
+                      key={parent.id}
+                      type="button"
+                      onClick={() => {
+                        if (kind === "INCOME") setFromAccountId(parent.id);
+                        else setToAccountId(parent.id);
+
+                        if (children.length > 0) {
+                          setExpandedCatParentId(
+                            isExpanded ? null : parent.id
+                          );
+                        } else {
+                          setActiveDock(kind === "INCOME" ? "to" : "from");
+                        }
+                      }}
+                      className={`flex h-12 flex-col items-center justify-center px-1 text-xs ${
+                        isSelected || isExpanded
+                          ? "font-semibold text-[var(--accent)]"
+                          : ""
+                      }`}
+                    >
+                      <span className="truncate">{parent.name}</span>
+                      {children.length > 0 &&
+                        (isExpanded ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3 text-[var(--text-secondary)]" />
+                        ))}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {expandedCatParentId && (
+                <div className="border-t border-[var(--border)] bg-[var(--surface-subtle)]">
+                  <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
+                    {categoryAccounts
+                      .filter((c) => c.parentId === expandedCatParentId)
+                      .map((sub) => (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            if (kind === "INCOME") setFromAccountId(sub.id);
+                            else setToAccountId(sub.id);
+                            setActiveDock(kind === "INCOME" ? "to" : "from");
+                          }}
+                          className={`flex h-11 items-center justify-center px-1 text-xs ${
+                            selectedCatId === sub.id
+                              ? "font-semibold text-[var(--accent)]"
+                              : ""
+                          }`}
+                        >
+                          <span className="truncate">{sub.name}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Dock 4: 3-column Account Grid (Flat or Grouped) */}
+          {(activeDock === "from" || activeDock === "to") && (
+            <div>
+              {!groupAccounts ? (
+                <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
+                  {assetLiabAccounts.map((acc) => {
+                    const currentId =
+                      activeDock === "from" ? fromAccountId : toAccountId;
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => {
+                          if (activeDock === "from") setFromAccountId(acc.id);
+                          else setToAccountId(acc.id);
+                          if (kind === "TRANSFER" && activeDock === "from") {
+                            setActiveDock("to");
+                          } else {
+                            setActiveDock("none");
+                          }
+                        }}
+                        className={`flex h-12 items-center justify-center px-1.5 text-xs ${
+                          currentId === acc.id
+                            ? "font-semibold text-[var(--accent)]"
+                            : ""
+                        }`}
+                      >
+                        <span className="truncate">{acc.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex flex-col">
+                  <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
+                    {Array.from(groupedAccounts.keys()).map((subKey) => {
+                      const isExp = expandedSubtype === subKey;
+                      return (
+                        <button
+                          key={subKey}
+                          type="button"
+                          onClick={() =>
+                            setExpandedSubtype(isExp ? null : subKey)
+                          }
+                          className={`flex h-12 flex-col items-center justify-center text-xs ${
+                            isExp ? "font-semibold text-[var(--accent)]" : ""
+                          }`}
+                        >
+                          <span>{SUBTYPE_LABELS[subKey] ?? subKey}</span>
+                          {isExp ? (
+                            <ChevronUp className="h-3 w-3" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3 text-[var(--text-secondary)]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {expandedSubtype && groupedAccounts.get(expandedSubtype) && (
+                    <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)] border-t border-[var(--border)] bg-[var(--surface-subtle)]">
+                      {groupedAccounts.get(expandedSubtype)!.map((acc) => {
+                        const currentId =
+                          activeDock === "from" ? fromAccountId : toAccountId;
+                        return (
+                          <button
+                            key={acc.id}
+                            type="button"
+                            onClick={() => {
+                              if (activeDock === "from")
+                                setFromAccountId(acc.id);
+                              else setToAccountId(acc.id);
+                              if (
+                                kind === "TRANSFER" &&
+                                activeDock === "from"
+                              ) {
+                                setActiveDock("to");
+                              } else {
+                                setActiveDock("none");
+                              }
+                            }}
+                            className={`flex h-11 items-center justify-center px-1.5 text-xs ${
+                              currentId === acc.id
+                                ? "font-semibold text-[var(--accent)]"
+                                : ""
+                            }`}
+                          >
+                            <span className="truncate">{acc.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
