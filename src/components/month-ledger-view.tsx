@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PeriodPickerPopover } from "@/components/period-picker-popover";
 
 interface TxEntry {
   id: string;
@@ -58,6 +59,7 @@ export function MonthLedgerView({
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   });
   const [showSearch, setShowSearch] = React.useState(false);
+  const [showMonthPicker, setShowMonthPicker] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [items, setItems] = React.useState<TxRow[]>(() => initialItems ?? []);
   const [reviewCount, setReviewCount] = React.useState(
@@ -175,26 +177,41 @@ export function MonthLedgerView({
         )}
 
         {!query && (
-          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
-            <button
-              type="button"
-              onClick={() => setMonth((m) => shiftMonth(m, -1))}
-              className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              aria-label="上個月"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="tabular-nums text-sm font-semibold">
-              {formatMonthLabel(month)}
-            </span>
-            <button
-              type="button"
-              onClick={() => setMonth((m) => shiftMonth(m, 1))}
-              className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              aria-label="下個月"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => setMonth((m) => shiftMonth(m, -1))}
+                className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                aria-label="上個月"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMonthPicker((v) => !v)}
+                className="tabular-nums rounded-lg px-3 py-1 text-sm font-semibold hover:bg-[var(--surface-subtle)]"
+              >
+                {formatMonthLabel(month)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonth((m) => shiftMonth(m, 1))}
+                className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                aria-label="下個月"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {showMonthPicker && (
+              <PeriodPickerPopover
+                mode="month"
+                refDate={`${month}-01`}
+                onSelectDate={(next) => setMonth(next.slice(0, 7))}
+                onClose={() => setShowMonthPicker(false)}
+              />
+            )}
           </div>
         )}
 

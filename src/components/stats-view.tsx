@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PeriodPickerPopover } from "@/components/period-picker-popover";
 
 interface SubCatStat {
   id: string;
@@ -63,6 +64,7 @@ export function StatsView({
   const [totalExpense, setTotalExpense] = React.useState(initialData.totalExpense);
   const [breakdown, setBreakdown] = React.useState<CatStat[]>(initialData.breakdown);
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
+  const [showPicker, setShowPicker] = React.useState(false);
   const hasHydrated = React.useRef(true);
 
   const load = React.useCallback(async () => {
@@ -123,24 +125,41 @@ export function StatsView({
         </div>
 
         {period !== "all" && (
-          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
-            <button
-              type="button"
-              onClick={() => setRefDate((r) => shiftRefDate(r, period, -1))}
-              className="p-1.5 text-[var(--text-secondary)]"
-              aria-label="上一區間"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="tabular-nums text-sm font-semibold">{label}</span>
-            <button
-              type="button"
-              onClick={() => setRefDate((r) => shiftRefDate(r, period, 1))}
-              className="p-1.5 text-[var(--text-secondary)]"
-              aria-label="下一區間"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => setRefDate((r) => shiftRefDate(r, period, -1))}
+                className="p-1.5 text-[var(--text-secondary)]"
+                aria-label="上一區間"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPicker((v) => !v)}
+                className="tabular-nums rounded-lg px-3 py-1 text-sm font-semibold hover:bg-[var(--surface-subtle)]"
+              >
+                {label}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRefDate((r) => shiftRefDate(r, period, 1))}
+                className="p-1.5 text-[var(--text-secondary)]"
+                aria-label="下一區間"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {showPicker && (
+              <PeriodPickerPopover
+                mode={period}
+                refDate={refDate}
+                onSelectDate={(next) => setRefDate(next)}
+                onClose={() => setShowPicker(false)}
+              />
+            )}
           </div>
         )}
 
