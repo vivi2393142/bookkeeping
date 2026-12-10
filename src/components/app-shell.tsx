@@ -74,7 +74,7 @@ export function AppShell({
         </div>
       )}
 
-      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
           <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
             {title}
