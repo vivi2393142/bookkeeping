@@ -106,6 +106,14 @@ export function MonthLedgerView({
   const touchStartY = React.useRef<number | null>(null);
 
   React.useEffect(() => {
+    const accParam = new URLSearchParams(window.location.search).get("accountId");
+    if (accParam) {
+      setFilterAccountId(accParam);
+      setShowSearch(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
     if (!showSearch || filterAccounts.length > 0) return;
     fetch("/api/v1/accounts")
       .then((r) => r.json())
