@@ -78,13 +78,14 @@ export default async function QuickEntryPage({
       title={id ? "編輯" : "記一筆"}
       showFab={false}
       showNav={false}
-      headerRight={
+      headerLeft={
         <Link
           href="/"
-          className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
+          className="-ml-1 inline-flex items-center gap-0.5 rounded-lg py-1 pr-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          aria-label="返回"
         >
-          <ChevronLeft className="h-4 w-4" />
-          取消
+          <ChevronLeft className="h-5 w-5" />
+          <span>返回</span>
         </Link>
       }
     >

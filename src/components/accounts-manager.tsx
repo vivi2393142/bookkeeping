@@ -14,7 +14,11 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { readClientCache, writeClientCache } from "@/lib/client-cache";
+import {
+  readClientCache,
+  usePrivacyMask,
+  writeClientCache,
+} from "@/lib/client-cache";
 
 interface CreditCardConfigRow {
   creditLimit: number;
@@ -92,6 +96,10 @@ export function AccountsManager({
     () => allInit.filter((a) => a.isArchived)
   );
   const [editMode, setEditMode] = React.useState(false);
+  const [hasLoaded, setHasLoaded] = React.useState(() =>
+    Boolean(initialAccounts)
+  );
+  const [hideAmounts, toggleHideAmounts] = usePrivacyMask();
   const [draggedId, setDraggedId] = React.useState<string | null>(null);
   const accountsRef = React.useRef<AccountRow[]>(accounts);
   React.useEffect(() => {
@@ -141,6 +149,7 @@ export function AccountsManager({
     if (cached) {
       setAccounts(cached.filter((a) => !a.isArchived));
       setArchivedAccounts(cached.filter((a) => a.isArchived));
+      setHasLoaded(true);
     }
     const res = await fetch("/api/v1/accounts");
     const data = await res.json();
@@ -149,6 +158,7 @@ export function AccountsManager({
     );
     setAccounts(allAssetLiab.filter((a) => !a.isArchived));
     setArchivedAccounts(allAssetLiab.filter((a) => a.isArchived));
+    setHasLoaded(true);
     writeClientCache("accounts", allAssetLiab);
   }, []);
 
@@ -334,6 +344,18 @@ export function AccountsManager({
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={toggleHideAmounts}
+            aria-label={hideAmounts ? "顯示金額" : "隱藏金額"}
+            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {hideAmounts ? (
+              <EyeOff className="h-4 w-4" />
+            ) : (
+              <Eye className="h-4 w-4" />
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setEditMode((v) => !v)}
             aria-label={editMode ? "完成編輯" : "編輯排序與顯示"}
             className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -369,22 +391,41 @@ export function AccountsManager({
           <div>
             <p className="text-[11px] text-[var(--text-secondary)]">資產</p>
             <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-success)]">
-              {totalAssets.toLocaleString()}
+              {!hasLoaded
+                ? "…"
+                : hideAmounts
+                  ? "••••"
+                  : totalAssets.toLocaleString()}
             </p>
           </div>
           <div>
             <p className="text-[11px] text-[var(--text-secondary)]">負債</p>
             <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-alert)]">
-              {totalLiabilities.toLocaleString()}
+              {!hasLoaded
+                ? "…"
+                : hideAmounts
+                  ? "••••"
+                  : totalLiabilities.toLocaleString()}
             </p>
           </div>
           <div>
             <p className="text-[11px] text-[var(--text-secondary)]">淨總額</p>
             <p className="tabular-nums mt-0.5 text-sm font-semibold">
-              {(totalAssets - totalLiabilities).toLocaleString()}
+              {!hasLoaded
+                ? "…"
+                : hideAmounts
+                  ? "••••"
+                  : (totalAssets - totalLiabilities).toLocaleString()}
             </p>
           </div>
         </div>
+
+        {!hasLoaded && (
+          <div className="flex flex-col gap-3">
+            <div className="h-28 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
+            <div className="h-36 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
+          </div>
+        )}
 
         {Array.from(grouped.entries()).map(([subtype, list]) => {
             const isCardGroup = subtype === "CREDIT_CARD";
@@ -509,10 +550,14 @@ export function AccountsManager({
                         {isCardGroup && acc.cycleSummary ? (
                           <div className="tabular-nums grid w-40 grid-cols-2 text-right text-xs font-medium">
                             <span className="text-[var(--status-alert)]">
-                              $ {acc.cycleSummary.thisCycleSpent.toLocaleString()}
+                              {hideAmounts
+                                ? "••••"
+                                : `$ ${acc.cycleSummary.thisCycleSpent.toLocaleString()}`}
                             </span>
                             <span className="text-[var(--text-secondary)]">
-                              $ {acc.cycleSummary.nextCycleSpent.toLocaleString()}
+                              {hideAmounts
+                                ? "••••"
+                                : `$ ${acc.cycleSummary.nextCycleSpent.toLocaleString()}`}
                             </span>
                           </div>
                         ) : (
@@ -523,7 +568,7 @@ export function AccountsManager({
                                 : ""
                             }`}
                           >
-                            {bal.toLocaleString()}
+                            {hideAmounts ? "••••" : bal.toLocaleString()}
                           </span>
                         )}
                       </Link>

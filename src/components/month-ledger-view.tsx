@@ -7,13 +7,19 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Search,
   SlidersHorizontal,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PeriodPickerPopover } from "@/components/period-picker-popover";
-import { readClientCache, writeClientCache } from "@/lib/client-cache";
+import {
+  readClientCache,
+  usePrivacyMask,
+  writeClientCache,
+} from "@/lib/client-cache";
 
 interface TxEntry {
   id: string;
@@ -89,6 +95,8 @@ export function MonthLedgerView({
   const [filterAccounts, setFilterAccounts] = React.useState<FilterAccountOption[]>([]);
 
   const [items, setItems] = React.useState<TxRow[]>(() => initialItems ?? []);
+  const [hasLoaded, setHasLoaded] = React.useState(() => Boolean(initialItems));
+  const [hideAmounts, toggleHideAmounts] = usePrivacyMask();
   const [reviewCount, setReviewCount] = React.useState(
     () => initialReviewCount ?? 0
   );
@@ -130,6 +138,7 @@ export function MonthLedgerView({
       if (cached) {
         setItems(cached.items);
         setReviewCount(cached.needsReviewCount);
+        setHasLoaded(true);
       }
     }
 
@@ -169,6 +178,7 @@ export function MonthLedgerView({
     const nextReview = Number(sumData.needsReviewCount ?? 0);
     setItems(nextItems);
     setReviewCount(nextReview);
+    setHasLoaded(true);
     if (!hasAdvancedFilter) {
       writeClientCache(`ledger:${month}`, {
         items: nextItems,
@@ -260,6 +270,18 @@ export function MonthLedgerView({
               待確認 {reviewCount}
             </Link>
           )}
+          <button
+            type="button"
+            onClick={toggleHideAmounts}
+            aria-label={hideAmounts ? "顯示金額" : "隱藏金額"}
+            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {hideAmounts ? (
+              <EyeOff className="h-4.5 w-4.5" />
+            ) : (
+              <Eye className="h-4.5 w-4.5" />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -476,24 +498,41 @@ export function MonthLedgerView({
           <div>
             <p className="text-[11px] text-[var(--text-secondary)]">收入</p>
             <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-success)]">
-              {monthIncome.toLocaleString()}
+              {!hasLoaded
+                ? "…"
+                : hideAmounts
+                  ? "••••"
+                  : monthIncome.toLocaleString()}
             </p>
           </div>
           <div>
             <p className="text-[11px] text-[var(--text-secondary)]">支出</p>
             <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-alert)]">
-              {monthExpense.toLocaleString()}
+              {!hasLoaded
+                ? "…"
+                : hideAmounts
+                  ? "••••"
+                  : monthExpense.toLocaleString()}
             </p>
           </div>
           <div>
             <p className="text-[11px] text-[var(--text-secondary)]">合計</p>
             <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
-              {(monthIncome - monthExpense).toLocaleString()}
+              {!hasLoaded
+                ? "…"
+                : hideAmounts
+                  ? "••••"
+                  : (monthIncome - monthExpense).toLocaleString()}
             </p>
           </div>
         </div>
 
-        {groupedByDay.size === 0 ? (
+        {!hasLoaded ? (
+          <div className="flex flex-col gap-3">
+            <div className="h-24 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
+            <div className="h-24 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
+          </div>
+        ) : groupedByDay.size === 0 ? (
           <p className="py-12 text-center text-xs text-[var(--text-secondary)]">
             本月尚無紀錄（可左右滑動切換月份，或點右下角 + 記一筆）
           </p>
@@ -520,10 +559,14 @@ export function MonthLedgerView({
                     </span>
                     <div className="tabular-nums flex items-center gap-3 text-xs font-medium">
                       <span className="text-[var(--status-success)]">
-                        $ {dayIncome.toLocaleString()}
+                        {hideAmounts
+                          ? "••••"
+                          : `$ ${dayIncome.toLocaleString()}`}
                       </span>
                       <span className="text-[var(--status-alert)]">
-                        $ {dayExpense.toLocaleString()}
+                        {hideAmounts
+                          ? "••••"
+                          : `$ ${dayExpense.toLocaleString()}`}
                       </span>
                     </div>
                   </div>
@@ -596,7 +639,9 @@ export function MonthLedgerView({
                                   : "text-[var(--text-primary)]"
                             }`}
                           >
-                            {displayAmount.toLocaleString()}
+                            {hideAmounts
+                              ? "••••"
+                              : displayAmount.toLocaleString()}
                           </span>
                         </button>
                       );

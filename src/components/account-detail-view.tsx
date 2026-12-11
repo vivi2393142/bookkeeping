@@ -384,7 +384,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                       <button
                         key={tx.id}
                         type="button"
-                        onClick={() => router.push(`/quick?edit=${tx.id}`)}
+                        onClick={() => router.push(`/quick?id=${tx.id}`)}
                         className="flex w-full items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
                       >
                         <div className="min-w-0 pr-3">

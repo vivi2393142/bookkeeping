@@ -30,12 +30,14 @@ export function AppShell({
   title = "MoneyLog",
   showFab = true,
   showNav = true,
+  headerLeft,
   headerRight,
 }: {
   children: React.ReactNode;
   title?: string;
   showFab?: boolean;
   showNav?: boolean;
+  headerLeft?: React.ReactNode;
   headerRight?: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -81,9 +83,12 @@ export function AppShell({
 
       <header className="safe-top sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
-          <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
-            {title}
-          </h1>
+          <div className="flex items-center gap-2">
+            {headerLeft}
+            <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              {title}
+            </h1>
+          </div>
           {headerRight}
         </div>
       </header>
