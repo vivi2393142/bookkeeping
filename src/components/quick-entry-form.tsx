@@ -385,7 +385,15 @@ export function QuickEntryForm({
       setter((prev) => evaluateCalcExpression(prev));
       setActiveDock(kind === "TRANSFER" ? "from" : "category");
     } else {
-      setter((prev) => (prev === "0" ? key : prev + key));
+      const isOp = /^[+\-*/]$/.test(key);
+      setter((prev) => {
+        if (isOp) {
+          if (!prev) return "";
+          if (/[+\-*/]$/.test(prev)) return prev.slice(0, -1) + key;
+          return prev + key;
+        }
+        return prev === "0" ? key : prev + key;
+      });
     }
   }
 

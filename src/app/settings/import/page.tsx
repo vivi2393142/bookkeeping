@@ -81,7 +81,7 @@ export default function SettingsImportPage() {
     >
       <div className="flex flex-col gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
         <p className="text-xs text-[var(--text-secondary)]">
-          選擇 Money Manager 匯出的 12 欄 `.xlsx` 檔案，系統會自動合併成對轉帳、保留外幣與台幣鎖定值，並轉換 `x` 開頭的未結代墊款。
+          選擇 Money Manager 匯出的 12 欄 .xlsx 檔案，系統會自動合併成對轉帳、保留外幣與台幣鎖定值，並轉換 x 開頭的未結代墊款。
         </p>
 
         <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-subtle)] py-5 text-xs font-medium">

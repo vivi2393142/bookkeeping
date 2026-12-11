@@ -38,7 +38,7 @@ export default function SettingsBackupPage() {
     >
       <div className="flex flex-col gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
         <p className="text-xs text-[var(--text-secondary)]">
-          隨時匯出完整 `.zip` 備份包（含 CSV + `manifest.json` + `dump.sql`）或一般 Excel 總帳。
+          隨時匯出完整 .zip 備份包（含 CSV + manifest.json + dump.sql）或一般 Excel 總帳。
         </p>
 
         <div className="grid grid-cols-2 gap-2">

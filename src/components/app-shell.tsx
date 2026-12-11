@@ -85,7 +85,7 @@ export function AppShell({
 
       <main
         className={`mx-auto w-full max-w-2xl flex-1 px-4 pt-2.5 ${
-          showNav ? "pb-24" : "pb-3"
+          showNav ? "pb-32" : "pb-3"
         }`}
       >
         {children}

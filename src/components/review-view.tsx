@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Check } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronLeft } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
 interface AccountOption {
@@ -89,7 +90,18 @@ export function ReviewView({
   }
 
   return (
-    <AppShell title="待確認">
+    <AppShell
+      title="待確認"
+      headerRight={
+        <Link
+          href="/settings"
+          className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
+        >
+          <ChevronLeft className="h-4 w-4" />
+          設定
+        </Link>
+      }
+    >
       <div className="flex flex-col gap-3">
         {items.length > 0 && (
           <p className="text-xs text-[var(--text-secondary)]">

@@ -18,6 +18,7 @@ interface AccountOption {
   id: string;
   name: string;
   type: string;
+  parentId?: string | null;
   isArchived?: boolean;
 }
 
@@ -181,68 +182,73 @@ export default function SettingsRecurringPage() {
             />
 
             <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                required
-                inputMode="numeric"
-                placeholder="金額"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className="tabular-nums rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                min={1}
-                max={31}
-                placeholder="每月幾號"
-                value={dayOfMonth}
-                onChange={(e) => setDayOfMonth(e.target.value)}
-                className="tabular-nums rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm"
-              />
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] text-[var(--text-secondary)]">
+                  金額
+                </label>
+                <input
+                  type="number"
+                  required
+                  inputMode="numeric"
+                  placeholder="金額"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="tabular-nums rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] text-[var(--text-secondary)]">
+                  每月執行日（1～31）
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="28"
+                  value={dayOfMonth}
+                  onChange={(e) => setDayOfMonth(e.target.value)}
+                  className="tabular-nums rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm"
+                />
+              </div>
             </div>
 
             <div className="flex flex-col gap-1">
-              <span className="text-xs text-[var(--text-secondary)]">
+              <label className="text-xs text-[var(--text-secondary)]">
                 付款／轉出帳戶
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {assetLiab.slice(0, 10).map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => setFromId(a.id)}
-                    className={`rounded-md border px-2 py-1 text-xs ${
-                      fromId === a.id
-                        ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
-                        : "border-[var(--border)] text-[var(--text-secondary)]"
-                    }`}
-                  >
+              </label>
+              <select
+                value={fromId}
+                onChange={(e) => setFromId(e.target.value)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm"
+              >
+                {assetLiab.map((a) => (
+                  <option key={a.id} value={a.id}>
                     {a.name}
-                  </button>
+                  </option>
                 ))}
-              </div>
+              </select>
             </div>
 
             <div className="flex flex-col gap-1">
-              <span className="text-xs text-[var(--text-secondary)]">
+              <label className="text-xs text-[var(--text-secondary)]">
                 {kind === "TRANSFER" ? "轉入帳戶" : "費用分類"}
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {toOptions.slice(0, 12).map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => setToId(a.id)}
-                    className={`rounded-md border px-2 py-1 text-xs ${
-                      toId === a.id
-                        ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
-                        : "border-[var(--border)] text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    {a.name}
-                  </button>
-                ))}
-              </div>
+              </label>
+              <select
+                value={toId}
+                onChange={(e) => setToId(e.target.value)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm"
+              >
+                {toOptions.map((a) => {
+                  const parentName = a.parentId
+                    ? accounts.find((p) => p.id === a.parentId)?.name
+                    : null;
+                  return (
+                    <option key={a.id} value={a.id}>
+                      {parentName ? `${parentName} / ${a.name}` : a.name}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
 
             <button
