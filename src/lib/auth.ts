@@ -11,6 +11,16 @@ export interface SessionUser {
   exp: number;
 }
 
+export function getRequestOrigin(req: Request): string {
+  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto =
+    req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  if (forwardedHost) {
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+  return new URL(req.url).origin;
+}
+
 export function isGoogleAuthConfigured(): boolean {
   const env = getEnv();
   return Boolean(

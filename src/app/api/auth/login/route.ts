@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getEnv } from "@/env";
-import { isGoogleAuthConfigured } from "@/lib/auth";
+import { getRequestOrigin, isGoogleAuthConfigured } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(req: Request) {
   if (!isGoogleAuthConfigured()) {
     return NextResponse.json(
       { error: "Google OAuth 尚未設定，目前為本機測試模式" },
@@ -10,13 +10,13 @@ export async function GET() {
     );
   }
   const env = getEnv();
-  const baseUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  const baseUrl = getRequestOrigin(req);
   const redirectUri = `${baseUrl}/api/auth/callback`;
   const params = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID!,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: "openid email profile https://www.googleapis.com/auth/drive.file",
+    scope: "openid email profile",
     access_type: "offline",
     prompt: "consent",
   });

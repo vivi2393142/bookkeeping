@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import {
   createSessionToken,
+  getRequestOrigin,
   isGoogleAuthConfigured,
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_SEC,
@@ -19,6 +20,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Missing OAuth code" }, { status: 400 });
   }
 
+  const origin = getRequestOrigin(req);
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
       code,
       client_id: env.GOOGLE_CLIENT_ID!,
       client_secret: env.GOOGLE_CLIENT_SECRET!,
-      redirect_uri: `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/api/auth/callback`,
+      redirect_uri: `${origin}/api/auth/callback`,
       grant_type: "authorization_code",
     }),
   });
@@ -63,7 +65,7 @@ export async function GET(req: Request) {
     ...(userInfo.name ? { name: userInfo.name } : {}),
   });
 
-  const response = NextResponse.redirect(new URL("/", env.NEXT_PUBLIC_APP_URL));
+  const response = NextResponse.redirect(new URL("/", origin));
   response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
