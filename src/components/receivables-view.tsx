@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Search, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
 interface OpenArItem {
@@ -47,6 +47,7 @@ export function ReceivablesView({
   );
   const [accounts, setAccounts] = React.useState<AccountOption[]>(assetAccounts);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
+  const [searchQuery, setSearchQuery] = React.useState("");
   const [targetAccountId, setTargetAccountId] = React.useState(
     () => assetAccounts[0]?.id ?? ""
   );
@@ -72,7 +73,35 @@ export function ReceivablesView({
     if (!targetAccountId && accs[0]) setTargetAccountId(accs[0].id);
   }, [targetAccountId]);
 
-  const groups = tab === "RECEIVABLE" ? arGroups : apGroups;
+  const rawGroups = tab === "RECEIVABLE" ? arGroups : apGroups;
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const groups = React.useMemo(() => {
+    if (!trimmedQuery) return rawGroups;
+    return rawGroups
+      .map((group) => {
+        const counterpartyMatch = group.counterpartyName
+          .toLowerCase()
+          .includes(trimmedQuery);
+        const filteredItems = counterpartyMatch
+          ? group.items
+          : group.items.filter(
+              (item) =>
+                item.description.toLowerCase().includes(trimmedQuery) ||
+                item.postedAt.slice(0, 10).includes(trimmedQuery) ||
+                String(item.originalAmount).includes(trimmedQuery)
+            );
+        if (filteredItems.length === 0) return null;
+        return {
+          ...group,
+          items: filteredItems,
+          totalOpenAmount: filteredItems.reduce(
+            (sum, i) => sum + i.originalAmount,
+            0
+          ),
+        };
+      })
+      .filter((g): g is ArGroupDTO => g !== null);
+  }, [rawGroups, trimmedQuery]);
 
   function toggleItem(id: string) {
     const next = new Set(selectedIds);
@@ -144,6 +173,27 @@ export function ReceivablesView({
           </button>
         </div>
 
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="搜尋對象、項目說明、日期或金額..."
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 pl-8 pr-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="清除搜尋"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
         {message && (
           <div className="rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-medium text-[var(--status-success)]">
             {message}
@@ -152,9 +202,11 @@ export function ReceivablesView({
 
         {groups.length === 0 ? (
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
-            {tab === "RECEIVABLE"
-              ? "目前沒有別人欠你的待收款"
-              : "目前沒有我欠別人的待還款"}
+            {trimmedQuery
+              ? `找不到符合「${searchQuery.trim()}」的紀錄`
+              : tab === "RECEIVABLE"
+                ? "目前沒有別人欠你的待收款"
+                : "目前沒有我欠別人的待還款"}
           </div>
         ) : (
           groups.map((group) => (
