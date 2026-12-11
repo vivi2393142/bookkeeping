@@ -550,7 +550,7 @@ export function MonthLedgerView({
             本月尚無紀錄（可左右滑動切換月份，或點右下角 + 記一筆）
           </p>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2">
             {Array.from(groupedByDay.entries()).map(([day, dayTxs]) => {
               let dayIncome = 0;
               let dayExpense = 0;
@@ -566,11 +566,11 @@ export function MonthLedgerView({
                   key={day}
                   className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
                 >
-                  <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5">
-                    <span className="tabular-nums text-xs font-medium text-[var(--text-secondary)]">
+                  <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1">
+                    <span className="tabular-nums text-[11px] font-medium text-[var(--text-secondary)]">
                       {day}
                     </span>
-                    <div className="tabular-nums flex items-center gap-3 text-xs font-medium">
+                    <div className="tabular-nums flex items-center gap-3 text-[11px] font-medium">
                       <span className="text-[var(--status-success)]">
                         {hideAmounts
                           ? "••••"
@@ -629,13 +629,13 @@ export function MonthLedgerView({
                           key={tx.id}
                           type="button"
                           onClick={() => router.push(`/quick?id=${tx.id}`)}
-                          className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
+                          className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
                         >
                           <div className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium">
+                            <span className="block truncate text-[13px] font-medium leading-snug">
                               {tx.description}
                             </span>
-                            <p className="truncate text-xs text-[var(--text-secondary)]">
+                            <p className="truncate text-[11px] leading-snug text-[var(--text-secondary)]">
                               {catLeg?.accountName ?? "轉帳"} ·{" "}
                               {payLeg?.accountName ?? ""}
                               {arSplitAmt > 0 &&
@@ -644,7 +644,7 @@ export function MonthLedgerView({
                           </div>
 
                           <span
-                            className={`tabular-nums text-sm font-semibold ${
+                            className={`tabular-nums shrink-0 text-xs font-semibold ${
                               hasIncome
                                 ? "text-[var(--status-success)]"
                                 : hasExpense && expenseTotal > 0
@@ -654,7 +654,7 @@ export function MonthLedgerView({
                           >
                             {hideAmounts
                               ? "••••"
-                              : displayAmount.toLocaleString()}
+                              : `$ ${displayAmount.toLocaleString()}`}
                           </span>
                         </button>
                       );

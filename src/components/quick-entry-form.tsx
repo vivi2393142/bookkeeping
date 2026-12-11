@@ -1262,7 +1262,7 @@ export function QuickEntryForm({
                     key={c}
                     type="button"
                     onClick={() => setCurrency(c)}
-                    className={`shrink-0 px-3.5 py-2 text-xs font-medium ${
+                    className={`shrink-0 px-3.5 py-2.5 text-xs font-medium ${
                       currency === c
                         ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
                         : "text-[var(--text-secondary)]"
@@ -1272,7 +1272,7 @@ export function QuickEntryForm({
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-4 divide-x divide-y divide-[var(--border)] text-center text-base font-medium">
+              <div className="grid grid-cols-4 divide-x divide-y divide-[var(--border)] text-center text-xl font-medium">
                 {[
                   "+",
                   "-",
@@ -1299,14 +1299,14 @@ export function QuickEntryForm({
                     key={k}
                     type="button"
                     onClick={() => pressKey(k)}
-                    className={`flex h-10 items-center justify-center active:bg-[var(--surface-subtle)] ${
+                    className={`flex h-14 items-center justify-center active:bg-[var(--surface-subtle)] ${
                       k === "DONE"
-                        ? "bg-[var(--accent)] text-sm font-semibold text-[var(--accent-foreground)]"
+                        ? "bg-[var(--accent)] text-base font-semibold text-[var(--accent-foreground)]"
                         : ""
                     }`}
                   >
                     {k === "DEL" ? (
-                      <Delete className="h-4 w-4" />
+                      <Delete className="h-5 w-5" />
                     ) : k === "DONE" ? (
                       "確定"
                     ) : (

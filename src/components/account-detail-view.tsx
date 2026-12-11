@@ -354,7 +354,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                 key={day}
                 className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
               >
-                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5 text-xs">
+                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1 text-[11px]">
                   <span className="tabular-nums font-medium text-[var(--text-secondary)]">
                     {day}
                   </span>
@@ -385,19 +385,19 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                         key={tx.id}
                         type="button"
                         onClick={() => router.push(`/quick?id=${tx.id}`)}
-                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
+                        className="flex w-full items-center justify-between px-3 py-1.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
                       >
                         <div className="min-w-0 pr-3">
-                          <p className="truncate text-sm font-medium">
+                          <p className="truncate text-[13px] font-medium leading-snug">
                             {tx.description}
                           </p>
-                          <p className="truncate text-xs text-[var(--text-secondary)]">
+                          <p className="truncate text-[11px] leading-snug text-[var(--text-secondary)]">
                             {otherLeg?.accountName ?? ""}
                             {tx.memo ? ` · ${tx.memo}` : ""}
                           </p>
                         </div>
                         <span
-                          className={`tabular-nums shrink-0 text-sm font-semibold ${
+                          className={`tabular-nums shrink-0 text-xs font-semibold ${
                             delta > 0
                               ? "text-[var(--status-success)]"
                               : delta < 0
@@ -405,7 +405,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                                 : ""
                           }`}
                         >
-                          {Math.abs(delta).toLocaleString()}
+                          $ {Math.abs(delta).toLocaleString()}
                         </span>
                       </button>
                     );
