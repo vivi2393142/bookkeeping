@@ -378,12 +378,14 @@ export function AccountsManager({
                   <span className="text-xs font-medium text-[var(--text-secondary)]">
                     {SUBTYPE_LABELS[subtype] ?? subtype}
                   </span>
-                  {isCardGroup && !editMode && (
-                    <div className="grid w-40 grid-cols-2 text-right text-[11px] text-[var(--text-secondary)]">
-                      <span>這月份</span>
-                      <span>下月份</span>
-                    </div>
-                  )}
+                  {isCardGroup &&
+                    !editMode &&
+                    list.some((a) => a.cycleSummary !== null) && (
+                      <div className="grid w-40 grid-cols-2 text-right text-[11px] text-[var(--text-secondary)]">
+                        <span>這月份</span>
+                        <span>下月份</span>
+                      </div>
+                    )}
                 </div>
                 <div className="divide-y divide-[var(--border)]">
                   {list.map((acc) => {
@@ -489,12 +491,16 @@ export function AccountsManager({
                               </span>
                             )}
                           </div>
-                          {isCardGroup && acc.creditCardConfig && (
+                          {isCardGroup && acc.creditCardConfig ? (
                             <p className="text-[11px] text-[var(--text-secondary)]">
                               結帳 {acc.creditCardConfig.statementClosingDay} 日 ·
                               繳款 {acc.creditCardConfig.paymentDueDay} 日
                             </p>
-                          )}
+                          ) : isCardGroup ? (
+                            <p className="text-[11px] text-[var(--text-secondary)]">
+                              點擊設定結帳日以切分本期／下期
+                            </p>
+                          ) : null}
                         </div>
 
                         {isCardGroup && acc.cycleSummary ? (
