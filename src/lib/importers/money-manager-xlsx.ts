@@ -279,8 +279,26 @@ export async function executeMoneyManagerImport(
   const rows = parseMoneyManagerWorkbook(buffer);
   const { paired, unpairedOut, unpairedIn, otherRows } = pairTransfers(rows);
 
+  const existingAccounts = await database.select().from(accounts);
+  const existingById = new Map(existingAccounts.map((a) => [a.id, a]));
   const accountIdByKey = new Map<string, string>();
   const accountsToInsert: Array<typeof accounts.$inferInsert> = [];
+
+  for (const acc of existingAccounts) {
+    if (acc.type === "ASSET" || acc.type === "LIABILITY") {
+      accountIdByKey.set(`ASSET_OR_LIAB:${acc.name}`, acc.id);
+    } else if (acc.type === "EQUITY") {
+      accountIdByKey.set(`EQUITY:${acc.name}`, acc.id);
+    } else if (acc.type === "EXPENSE" || acc.type === "INCOME") {
+      if (acc.parentId) {
+        const parentName = existingById.get(acc.parentId)?.name ?? "";
+        accountIdByKey.set(`${acc.type}:${parentName}:${acc.name}`, acc.id);
+      } else {
+        accountIdByKey.set(`${acc.type}:${acc.name}`, acc.id);
+        accountIdByKey.set(`${acc.type}:${acc.name}:`, acc.id);
+      }
+    }
+  }
 
   const getOrCreateAccount = (
     key: string,
@@ -395,10 +413,11 @@ export async function executeMoneyManagerImport(
   };
 
   const resolveAssetAccount = (name: string, currency: string): string => {
-    const baseDef = guessAccountDef(name, currency);
-    const override = accountOverrides?.[name];
+    const cleanName = name.trim() || "未指定帳戶";
+    const baseDef = guessAccountDef(cleanName, currency);
+    const override = accountOverrides?.[cleanName];
     const merged: ParsedAccountDef = { ...baseDef, ...override };
-    return getOrCreateAccount(`ASSET_OR_LIAB:${name}`, merged);
+    return getOrCreateAccount(`ASSET_OR_LIAB:${cleanName}`, merged);
   };
 
   // 1. Paired transfers
@@ -456,10 +475,13 @@ export async function executeMoneyManagerImport(
     const assetAccId = resolveAssetAccount(row.asset, currency);
 
     if (row.txType === "支出") {
-      const catName = row.subCategory || row.category || "未分類支出";
-      const parentName = row.subCategory && row.category ? row.category : undefined;
+      const hasDistinctSub =
+        Boolean(row.subCategory) && row.subCategory !== row.category;
+      const catName =
+        (hasDistinctSub ? row.subCategory : row.category) || "未分類支出";
+      const parentName = hasDistinctSub && row.category ? row.category : undefined;
       const expAccId = getOrCreateAccount(
-        `EXPENSE:${row.category}:${row.subCategory}`,
+        `EXPENSE:${row.category}:${hasDistinctSub ? row.subCategory : ""}`,
         {
           name: catName,
           type: "EXPENSE",
@@ -475,10 +497,13 @@ export async function executeMoneyManagerImport(
         { accountId: assetAccId, amount: -origMinor, currency, rateScaled, baseAmountMinor: -baseTwd },
       ]);
     } else if (row.txType === "收入") {
-      const catName = row.subCategory || row.category || "未分類收入";
-      const parentName = row.subCategory && row.category ? row.category : undefined;
+      const hasDistinctSub =
+        Boolean(row.subCategory) && row.subCategory !== row.category;
+      const catName =
+        (hasDistinctSub ? row.subCategory : row.category) || "未分類收入";
+      const parentName = hasDistinctSub && row.category ? row.category : undefined;
       const incAccId = getOrCreateAccount(
-        `INCOME:${row.category}:${row.subCategory}`,
+        `INCOME:${row.category}:${hasDistinctSub ? row.subCategory : ""}`,
         {
           name: catName,
           type: "INCOME",

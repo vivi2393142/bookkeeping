@@ -369,7 +369,7 @@ export function AccountsManager({
                   <span className="text-xs font-medium text-[var(--text-secondary)]">
                     {SUBTYPE_LABELS[subtype] ?? subtype}
                   </span>
-                  {isCardGroup && (
+                  {isCardGroup && !editMode && (
                     <div className="grid w-40 grid-cols-2 text-right text-[11px] text-[var(--text-secondary)]">
                       <span>這月份</span>
                       <span>下月份</span>

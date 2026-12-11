@@ -169,24 +169,30 @@ export function StatsView({
           <button
             type="button"
             onClick={() => setTxType("INCOME")}
-            className={`py-2.5 text-xs font-semibold ${
+            className={`relative py-2.5 text-xs font-semibold ${
               txType === "INCOME"
-                ? "border-b-2 border-b-[var(--status-success)] text-[var(--status-success)]"
+                ? "text-[var(--status-success)]"
                 : "text-[var(--text-secondary)]"
             }`}
           >
             收入 $ {totalIncome.toLocaleString()}
+            {txType === "INCOME" && (
+              <span className="absolute bottom-0 left-3 right-3 h-0.5 rounded-full bg-[var(--status-success)]" />
+            )}
           </button>
           <button
             type="button"
             onClick={() => setTxType("EXPENSE")}
-            className={`py-2.5 text-xs font-semibold ${
+            className={`relative py-2.5 text-xs font-semibold ${
               txType === "EXPENSE"
-                ? "border-b-2 border-b-[var(--status-alert)] text-[var(--status-alert)]"
+                ? "text-[var(--status-alert)]"
                 : "text-[var(--text-secondary)]"
             }`}
           >
             支出 $ {totalExpense.toLocaleString()}
+            {txType === "EXPENSE" && (
+              <span className="absolute bottom-0 left-3 right-3 h-0.5 rounded-full bg-[var(--status-alert)]" />
+            )}
           </button>
         </div>
 
