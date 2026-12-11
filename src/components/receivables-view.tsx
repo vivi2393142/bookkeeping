@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { CheckCircle2, Search, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
@@ -34,6 +35,7 @@ export function ReceivablesView({
   initialPayableGroups: ArGroupDTO[];
   initialAccounts: AccountOption[];
 }) {
+  const router = useRouter();
   const assetAccounts = initialAccounts.filter(
     (a) =>
       a.type === "ASSET" &&
@@ -137,6 +139,7 @@ export function ReceivablesView({
       `已${tab === "PAYABLE" ? "還款" : "收款"}結清 ${data.settledCount} 筆，共 ${data.totalAmount.toLocaleString()} 元`
     );
     load();
+    router.refresh();
   }
 
   return (
