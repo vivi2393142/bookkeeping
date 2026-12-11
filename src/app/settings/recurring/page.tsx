@@ -29,7 +29,7 @@ export default function SettingsRecurringPage() {
 
   const [name, setName] = React.useState("");
   const [dayOfMonth, setDayOfMonth] = React.useState("28");
-  const [kind, setKind] = React.useState<"EXPENSE" | "TRANSFER">("EXPENSE");
+  const [kind, setKind] = React.useState<"EXPENSE" | "INCOME" | "TRANSFER">("EXPENSE");
   const [amount, setAmount] = React.useState("");
   const [fromId, setFromId] = React.useState("");
   const [toId, setToId] = React.useState("");
@@ -63,7 +63,10 @@ export default function SettingsRecurringPage() {
     (a) => a.type === "ASSET" || a.type === "LIABILITY"
   );
   const expenseAccs = accounts.filter((a) => a.type === "EXPENSE");
-  const toOptions = kind === "TRANSFER" ? assetLiab : expenseAccs;
+  const incomeAccs = accounts.filter((a) => a.type === "INCOME");
+  const fromOptions = kind === "INCOME" ? incomeAccs : assetLiab;
+  const toOptions =
+    kind === "TRANSFER" || kind === "INCOME" ? assetLiab : expenseAccs;
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -144,10 +147,11 @@ export default function SettingsRecurringPage() {
             onSubmit={handleCreate}
             className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
           >
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--surface-subtle)] p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-subtle)] p-1">
               {(
                 [
                   ["EXPENSE", "每月支出"],
+                  ["INCOME", "每月收入"],
                   ["TRANSFER", "每月轉帳"],
                 ] as const
               ).map(([val, label]) => (
@@ -156,10 +160,16 @@ export default function SettingsRecurringPage() {
                   type="button"
                   onClick={() => {
                     setKind(val);
-                    if (val === "TRANSFER" && assetLiab[1])
-                      setToId(assetLiab[1].id);
-                    else if (val === "EXPENSE" && expenseAccs[0])
-                      setToId(expenseAccs[0].id);
+                    if (val === "INCOME") {
+                      if (incomeAccs[0]) setFromId(incomeAccs[0].id);
+                      if (assetLiab[0]) setToId(assetLiab[0].id);
+                    } else if (val === "TRANSFER") {
+                      if (assetLiab[0]) setFromId(assetLiab[0].id);
+                      if (assetLiab[1]) setToId(assetLiab[1].id);
+                    } else {
+                      if (assetLiab[0]) setFromId(assetLiab[0].id);
+                      if (expenseAccs[0]) setToId(expenseAccs[0].id);
+                    }
                   }}
                   className={`rounded-md py-1.5 text-xs font-medium ${
                     kind === val
@@ -214,24 +224,33 @@ export default function SettingsRecurringPage() {
 
             <div className="flex flex-col gap-1">
               <label className="text-xs text-[var(--text-secondary)]">
-                付款／轉出帳戶
+                {kind === "INCOME" ? "收入分類" : "付款／轉出帳戶"}
               </label>
               <select
                 value={fromId}
                 onChange={(e) => setFromId(e.target.value)}
                 className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm"
               >
-                {assetLiab.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
+                {fromOptions.map((a) => {
+                  const parentName = a.parentId
+                    ? accounts.find((p) => p.id === a.parentId)?.name
+                    : null;
+                  return (
+                    <option key={a.id} value={a.id}>
+                      {parentName ? `${parentName} / ${a.name}` : a.name}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
             <div className="flex flex-col gap-1">
               <label className="text-xs text-[var(--text-secondary)]">
-                {kind === "TRANSFER" ? "轉入帳戶" : "費用分類"}
+                {kind === "INCOME"
+                  ? "入帳帳戶"
+                  : kind === "TRANSFER"
+                    ? "轉入帳戶"
+                    : "費用分類"}
               </label>
               <select
                 value={toId}
