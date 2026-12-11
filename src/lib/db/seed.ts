@@ -49,15 +49,22 @@ export async function ensureDefaultIngestRules(database: Database = defaultDb) {
   ]);
 }
 
+let defaultAccountsSeeded = false;
+
 /**
  * Seed starter accounts and reference FX rates if the database is empty.
  */
 export async function ensureDefaultAccounts(database: Database = defaultDb) {
+  if (database === defaultDb && defaultAccountsSeeded) {
+    return;
+  }
+
   const countRow = await database
     .select({ count: sql<number>`COUNT(*)` })
     .from(accounts);
 
   if (Number(countRow[0]?.count ?? 0) > 0) {
+    if (database === defaultDb) defaultAccountsSeeded = true;
     return;
   }
 
