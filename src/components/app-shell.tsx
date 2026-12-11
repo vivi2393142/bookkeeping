@@ -68,9 +68,6 @@ export function AppShell({
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg-base)] text-[var(--text-primary)]">
-      {pendingHref && pendingHref !== pathname && (
-        <div className="fixed inset-x-0 top-0 z-50 h-0.5 animate-pulse bg-[var(--accent)]" />
-      )}
       {(!online || pendingSync > 0) && (
         <div className="flex items-center justify-center gap-2 bg-[var(--status-warning)] px-3 py-1.5 text-xs font-medium text-white">
           <WifiOff className="h-3.5 w-3.5" />
