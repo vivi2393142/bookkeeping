@@ -235,6 +235,7 @@ export function QuickEntryForm({
   );
   const [submitting, setSubmitting] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
+  const prefilledTransferRef = React.useRef(false);
 
   React.useEffect(() => {
     if (initialAccounts && (!editTransactionId || initialTransaction)) {
@@ -295,6 +296,22 @@ export function QuickEntryForm({
           return;
         }
 
+        const params =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search)
+            : null;
+        const paramKind = params?.get("kind");
+        const paramFrom = params?.get("from");
+        const paramTo = params?.get("to");
+
+        if (paramKind === "TRANSFER") {
+          setKind("TRANSFER");
+          if (paramFrom) setFromAccountId(paramFrom);
+          if (paramTo) setToAccountId(paramTo);
+          prefilledTransferRef.current = true;
+          return;
+        }
+
         const cashOrBank = list.find(
           (a) =>
             (a.type === "ASSET" && a.subtype !== "RECEIVABLE") ||
@@ -327,8 +344,12 @@ export function QuickEntryForm({
       if (incomes[0]) setFromAccountId(incomes[0].id);
       if (assetLiab[0]) setToAccountId(assetLiab[0].id);
     } else {
-      if (assetLiab[0]) setFromAccountId(assetLiab[0].id);
-      if (assetLiab[1]) setToAccountId(assetLiab[1].id);
+      if (prefilledTransferRef.current) {
+        prefilledTransferRef.current = false;
+      } else {
+        if (assetLiab[0]) setFromAccountId(assetLiab[0].id);
+        if (assetLiab[1]) setToAccountId(assetLiab[1].id);
+      }
       setEnableAr(false);
     }
     setExpandedCatParentId(null);

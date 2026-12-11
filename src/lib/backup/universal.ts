@@ -405,6 +405,48 @@ export async function restoreFromUniversalZip(
         createdAt: r.createdAt ?? r.created_at!,
       }))
     );
+
+    await insertBatch(
+      schema.creditCardConfigs,
+      (parsedTables.get("credit_card_configs") ?? []).map((r) => ({
+        accountId: r.accountId ?? r.account_id!,
+        creditLimit: Number(r.creditLimit ?? r.credit_limit ?? 0),
+        statementClosingDay: Number(r.statementClosingDay ?? r.statement_closing_day ?? 27),
+        paymentDueDay: Number(r.paymentDueDay ?? r.payment_due_day ?? 13),
+        autoDebitAccountId: nullable(r.autoDebitAccountId ?? r.auto_debit_account_id),
+        autoDebitEnabled: bool(r.autoDebitEnabled ?? r.auto_debit_enabled),
+      }))
+    );
+
+    await insertBatch(
+      schema.recurringRules,
+      (parsedTables.get("recurring_rules") ?? []).map((r) => ({
+        id: r.id!,
+        name: r.name!,
+        frequency: r.frequency || "MONTHLY",
+        intervalValue: Number(r.intervalValue ?? r.interval_value ?? 1),
+        dayOfMonth:
+          r.dayOfMonth || r.day_of_month
+            ? Number(r.dayOfMonth ?? r.day_of_month)
+            : null,
+        autoPost: bool(r.autoPost ?? r.auto_post),
+        templatePayload: r.templatePayload ?? r.template_payload ?? "{}",
+        nextRunAt: r.nextRunAt ?? r.next_run_at!,
+        lastRunAt: nullable(r.lastRunAt ?? r.last_run_at),
+        isActive: bool(r.isActive ?? r.is_active),
+        createdAt: r.createdAt ?? r.created_at!,
+      }))
+    );
+
+    await insertBatch(
+      schema.exchangeRates,
+      (parsedTables.get("exchange_rates") ?? []).map((r) => ({
+        currency: r.currency!,
+        rateScaled: Number(r.rateScaled ?? r.rate_scaled),
+        source: r.source || "MANUAL",
+        updatedAt: r.updatedAt ?? r.updated_at!,
+      }))
+    );
   });
 
   return { restoredTables: TABLE_REGISTRY.length, totalRows };

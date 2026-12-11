@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   Eye,
   EyeOff,
@@ -123,6 +124,17 @@ export function AccountsManager({
   const [editLimit, setEditLimit] = React.useState("100000");
   const [editAutoDebitAcc, setEditAutoDebitAcc] = React.useState("");
   const [editAutoDebitOn, setEditAutoDebitOn] = React.useState(false);
+
+  function openEditModal(acc: AccountRow) {
+    setEditing(acc);
+    setEditName(acc.name);
+    setEditInclude(acc.includeInTotal);
+    setEditClosingDay(String(acc.creditCardConfig?.statementClosingDay ?? 27));
+    setEditDueDay(String(acc.creditCardConfig?.paymentDueDay ?? 13));
+    setEditLimit(String(acc.creditCardConfig?.creditLimit ?? 100000));
+    setEditAutoDebitAcc(acc.creditCardConfig?.autoDebitAccountId ?? "");
+    setEditAutoDebitOn(acc.creditCardConfig?.autoDebitEnabled ?? false);
+  }
 
   const load = React.useCallback(async () => {
     const cached = readClientCache<AccountRow[]>("accounts");
@@ -417,7 +429,13 @@ export function AccountsManager({
                             >
                               <Minus className="h-3.5 w-3.5" />
                             </button>
-                            <span className="font-medium">{acc.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(acc)}
+                              className="text-left font-medium hover:text-[var(--accent)]"
+                            >
+                              {acc.name}
+                            </button>
                           </div>
 
                           <div className="flex items-center gap-3 text-[var(--text-secondary)]">
@@ -462,31 +480,9 @@ export function AccountsManager({
                     }
 
                     return (
-                      <button
+                      <Link
                         key={acc.id}
-                        type="button"
-                        onClick={() => {
-                          setEditing(acc);
-                          setEditName(acc.name);
-                          setEditInclude(acc.includeInTotal);
-                          setEditClosingDay(
-                            String(
-                              acc.creditCardConfig?.statementClosingDay ?? 27
-                            )
-                          );
-                          setEditDueDay(
-                            String(acc.creditCardConfig?.paymentDueDay ?? 13)
-                          );
-                          setEditLimit(
-                            String(acc.creditCardConfig?.creditLimit ?? 100000)
-                          );
-                          setEditAutoDebitAcc(
-                            acc.creditCardConfig?.autoDebitAccountId ?? ""
-                          );
-                          setEditAutoDebitOn(
-                            acc.creditCardConfig?.autoDebitEnabled ?? false
-                          );
-                        }}
+                        href={`/accounts/${encodeURIComponent(acc.id)}`}
                         className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-[var(--surface-subtle)]"
                       >
                         <div className="min-w-0 flex-1 pr-2">
@@ -530,7 +526,7 @@ export function AccountsManager({
                             {bal.toLocaleString()}
                           </span>
                         )}
-                      </button>
+                      </Link>
                     );
                   })}
                 </div>
