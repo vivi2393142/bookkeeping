@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { readClientCache, writeClientCache } from "@/lib/client-cache";
 
 interface CreditCardConfigRow {
   creditLimit: number;
@@ -124,6 +125,11 @@ export function AccountsManager({
   const [editAutoDebitOn, setEditAutoDebitOn] = React.useState(false);
 
   const load = React.useCallback(async () => {
+    const cached = readClientCache<AccountRow[]>("accounts");
+    if (cached) {
+      setAccounts(cached.filter((a) => !a.isArchived));
+      setArchivedAccounts(cached.filter((a) => a.isArchived));
+    }
     const res = await fetch("/api/v1/accounts");
     const data = await res.json();
     const allAssetLiab = ((data.accounts ?? []) as AccountRow[]).filter(
@@ -131,6 +137,7 @@ export function AccountsManager({
     );
     setAccounts(allAssetLiab.filter((a) => !a.isArchived));
     setArchivedAccounts(allAssetLiab.filter((a) => a.isArchived));
+    writeClientCache("accounts", allAssetLiab);
   }, []);
 
   React.useEffect(() => {

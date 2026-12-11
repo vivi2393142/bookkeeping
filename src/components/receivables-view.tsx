@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Search, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { readClientCache, writeClientCache } from "@/lib/client-cache";
 
 interface OpenArItem {
   arRecordId: string;
@@ -31,21 +32,21 @@ export function ReceivablesView({
   initialPayableGroups,
   initialAccounts,
 }: {
-  initialGroups: ArGroupDTO[];
-  initialPayableGroups: ArGroupDTO[];
-  initialAccounts: AccountOption[];
-}) {
+  initialGroups?: ArGroupDTO[];
+  initialPayableGroups?: ArGroupDTO[];
+  initialAccounts?: AccountOption[];
+} = {}) {
   const router = useRouter();
-  const assetAccounts = initialAccounts.filter(
+  const assetAccounts = (initialAccounts ?? []).filter(
     (a) =>
       a.type === "ASSET" &&
       a.subtype !== "RECEIVABLE" &&
       a.subtype !== "INVESTMENT"
   );
   const [tab, setTab] = React.useState<"RECEIVABLE" | "PAYABLE">("RECEIVABLE");
-  const [arGroups, setArGroups] = React.useState<ArGroupDTO[]>(initialGroups);
+  const [arGroups, setArGroups] = React.useState<ArGroupDTO[]>(initialGroups ?? []);
   const [apGroups, setApGroups] = React.useState<ArGroupDTO[]>(
-    initialPayableGroups
+    initialPayableGroups ?? []
   );
   const [accounts, setAccounts] = React.useState<AccountOption[]>(assetAccounts);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
@@ -54,16 +55,33 @@ export function ReceivablesView({
     () => assetAccounts[0]?.id ?? ""
   );
   const [message, setMessage] = React.useState<string | null>(null);
+  const hasHydrated = React.useRef(Boolean(initialGroups));
 
   const load = React.useCallback(async () => {
+    const cached = readClientCache<{
+      groups: ArGroupDTO[];
+      payableGroups: ArGroupDTO[];
+      accounts: AccountOption[];
+    }>("receivables");
+    if (cached) {
+      setArGroups(cached.groups);
+      setApGroups(cached.payableGroups);
+      setAccounts(cached.accounts);
+      if (!targetAccountId && cached.accounts[0]) {
+        setTargetAccountId(cached.accounts[0].id);
+      }
+    }
+
     const [arRes, accRes] = await Promise.all([
       fetch("/api/v1/receivables"),
       fetch("/api/v1/accounts"),
     ]);
     const arData = await arRes.json();
     const accData = await accRes.json();
-    setArGroups(arData.groups ?? []);
-    setApGroups(arData.payableGroups ?? []);
+    const nextGroups = (arData.groups ?? []) as ArGroupDTO[];
+    const nextPayables = (arData.payableGroups ?? []) as ArGroupDTO[];
+    setArGroups(nextGroups);
+    setApGroups(nextPayables);
 
     const accs = ((accData.accounts ?? []) as AccountOption[]).filter(
       (a) =>
@@ -73,7 +91,20 @@ export function ReceivablesView({
     );
     setAccounts(accs);
     if (!targetAccountId && accs[0]) setTargetAccountId(accs[0].id);
+    writeClientCache("receivables", {
+      groups: nextGroups,
+      payableGroups: nextPayables,
+      accounts: accs,
+    });
   }, [targetAccountId]);
+
+  React.useEffect(() => {
+    if (hasHydrated.current) {
+      hasHydrated.current = false;
+      return;
+    }
+    load();
+  }, [load]);
 
   const rawGroups = tab === "RECEIVABLE" ? arGroups : apGroups;
   const trimmedQuery = searchQuery.trim().toLowerCase();

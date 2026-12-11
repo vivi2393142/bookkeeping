@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PeriodPickerPopover } from "@/components/period-picker-popover";
+import { readClientCache, writeClientCache } from "@/lib/client-cache";
 
 interface TxEntry {
   id: string;
@@ -113,6 +114,17 @@ export function MonthLedgerView({
   }, [showSearch, filterAccounts.length]);
 
   const load = React.useCallback(async () => {
+    if (!hasAdvancedFilter) {
+      const cached = readClientCache<{
+        items: TxRow[];
+        needsReviewCount: number;
+      }>(`ledger:${month}`);
+      if (cached) {
+        setItems(cached.items);
+        setReviewCount(cached.needsReviewCount);
+      }
+    }
+
     const params = new URLSearchParams({ limit: "300" });
     if (query.trim()) params.set("q", query.trim());
     if (filterAccountId) params.set("accountId", filterAccountId);
@@ -145,8 +157,16 @@ export function MonthLedgerView({
     ]);
     const txData = await txRes.json();
     const sumData = await sumRes.json();
-    setItems(txData.transactions ?? []);
-    setReviewCount(Number(sumData.needsReviewCount ?? 0));
+    const nextItems = (txData.transactions ?? []) as TxRow[];
+    const nextReview = Number(sumData.needsReviewCount ?? 0);
+    setItems(nextItems);
+    setReviewCount(nextReview);
+    if (!hasAdvancedFilter) {
+      writeClientCache(`ledger:${month}`, {
+        items: nextItems,
+        needsReviewCount: nextReview,
+      });
+    }
   }, [
     month,
     query,

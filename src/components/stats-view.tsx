@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PeriodPickerPopover } from "@/components/period-picker-popover";
+import { readClientCache, writeClientCache } from "@/lib/client-cache";
 
 interface SubCatStat {
   id: string;
@@ -53,29 +54,50 @@ export function StatsView({
   initialData,
   initialRefDate,
 }: {
-  initialData: InitialStatsData;
-  initialRefDate: string;
-}) {
+  initialData?: InitialStatsData;
+  initialRefDate?: string;
+} = {}) {
+  const defaultRefDate = React.useMemo(
+    () => initialRefDate ?? new Date().toISOString().slice(0, 10),
+    [initialRefDate]
+  );
   const [period, setPeriod] = React.useState<"week" | "month" | "year" | "all">("month");
   const [txType, setTxType] = React.useState<"EXPENSE" | "INCOME">("EXPENSE");
-  const [refDate, setRefDate] = React.useState(initialRefDate);
-  const [label, setLabel] = React.useState(initialData.label);
-  const [totalIncome, setTotalIncome] = React.useState(initialData.totalIncome);
-  const [totalExpense, setTotalExpense] = React.useState(initialData.totalExpense);
-  const [breakdown, setBreakdown] = React.useState<CatStat[]>(initialData.breakdown);
+  const [refDate, setRefDate] = React.useState(defaultRefDate);
+  const [label, setLabel] = React.useState(initialData?.label ?? `${defaultRefDate.slice(0, 4)} 年 ${Number(defaultRefDate.slice(5, 7))} 月`);
+  const [totalIncome, setTotalIncome] = React.useState(initialData?.totalIncome ?? 0);
+  const [totalExpense, setTotalExpense] = React.useState(initialData?.totalExpense ?? 0);
+  const [breakdown, setBreakdown] = React.useState<CatStat[]>(initialData?.breakdown ?? []);
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
   const [showPicker, setShowPicker] = React.useState(false);
-  const hasHydrated = React.useRef(true);
+  const hasHydrated = React.useRef(Boolean(initialData));
 
   const load = React.useCallback(async () => {
+    const cacheKey = `stats:${period}:${refDate}:${txType}`;
+    const cached = readClientCache<InitialStatsData>(cacheKey);
+    if (cached) {
+      setLabel(cached.label);
+      setTotalIncome(cached.totalIncome);
+      setTotalExpense(cached.totalExpense);
+      setBreakdown(cached.breakdown);
+    }
+
     const res = await fetch(
       `/api/v1/stats?period=${period}&ref=${refDate}&type=${txType}`
     );
     const data = await res.json();
-    setLabel(data.label ?? "");
-    setTotalIncome(data.totalIncome ?? 0);
-    setTotalExpense(data.totalExpense ?? 0);
-    setBreakdown(data.breakdown ?? []);
+    const next: InitialStatsData = {
+      period,
+      label: data.label ?? "",
+      totalIncome: data.totalIncome ?? 0,
+      totalExpense: data.totalExpense ?? 0,
+      breakdown: data.breakdown ?? [],
+    };
+    setLabel(next.label);
+    setTotalIncome(next.totalIncome);
+    setTotalExpense(next.totalExpense);
+    setBreakdown(next.breakdown);
+    writeClientCache(cacheKey, next);
   }, [period, refDate, txType]);
 
   React.useEffect(() => {
@@ -83,13 +105,13 @@ export function StatsView({
       hasHydrated.current &&
       period === "month" &&
       txType === "EXPENSE" &&
-      refDate === initialRefDate
+      refDate === defaultRefDate
     ) {
       hasHydrated.current = false;
       return;
     }
     load();
-  }, [load, period, txType, refDate, initialRefDate]);
+  }, [load, period, txType, refDate, defaultRefDate]);
 
   const totalTarget = txType === "EXPENSE" ? totalExpense : totalIncome;
 
