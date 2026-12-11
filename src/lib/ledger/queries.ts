@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   accounts,
@@ -56,32 +56,39 @@ export async function getMonthLedgerData(monthKey: string): Promise<{
   ]);
 
   const accMap = new Map(allAccounts.map((a) => [a.id, a]));
-  const items: LedgerTxRowDTO[] = [];
+  const txIds = txList.map((t) => t.id);
+  const allEntries =
+    txIds.length > 0
+      ? await db
+          .select()
+          .from(journalEntries)
+          .where(inArray(journalEntries.transactionId, txIds))
+      : [];
 
-  for (const tx of txList) {
-    const entries = await db
-      .select()
-      .from(journalEntries)
-      .where(eq(journalEntries.transactionId, tx.id));
-
-    items.push({
-      id: tx.id,
-      postedAt: tx.postedAt,
-      description: tx.description,
-      memo: tx.memo,
-      status: tx.status,
-      source: tx.source,
-      entries: entries.map((e) => ({
-        id: e.id,
-        accountId: e.accountId,
-        accountName: accMap.get(e.accountId)?.name ?? e.accountId,
-        accountType: accMap.get(e.accountId)?.type ?? "EXPENSE",
-        amount: e.amount,
-        currency: e.currency,
-        baseAmountMinor: e.baseAmountMinor,
-      })),
-    });
+  const entriesByTx = new Map<string, typeof allEntries>();
+  for (const e of allEntries) {
+    const list = entriesByTx.get(e.transactionId) ?? [];
+    list.push(e);
+    entriesByTx.set(e.transactionId, list);
   }
+
+  const items: LedgerTxRowDTO[] = txList.map((tx) => ({
+    id: tx.id,
+    postedAt: tx.postedAt,
+    description: tx.description,
+    memo: tx.memo,
+    status: tx.status,
+    source: tx.source,
+    entries: (entriesByTx.get(tx.id) ?? []).map((e) => ({
+      id: e.id,
+      accountId: e.accountId,
+      accountName: accMap.get(e.accountId)?.name ?? e.accountId,
+      accountType: accMap.get(e.accountId)?.type ?? "EXPENSE",
+      amount: e.amount,
+      currency: e.currency,
+      baseAmountMinor: e.baseAmountMinor,
+    })),
+  }));
 
   return { items, needsReviewCount: reviewRows.length };
 }
@@ -116,7 +123,10 @@ export async function getAccountsWithCycles() {
   >();
 
   if (ccConfigs.length > 0) {
-    const ccIds = new Set(ccConfigs.map((c) => c.accountId));
+    const ccIds = Array.from(new Set(ccConfigs.map((c) => c.accountId)));
+    const twoMonthsAgoIso = new Date(
+      now.getTime() - 65 * 24 * 60 * 60 * 1000
+    ).toISOString();
     const ccEntries = await db
       .select({
         accountId: journalEntries.accountId,
@@ -125,7 +135,14 @@ export async function getAccountsWithCycles() {
       })
       .from(journalEntries)
       .innerJoin(transactions, eq(journalEntries.transactionId, transactions.id))
-      .where(eq(transactions.status, "POSTED"));
+      .where(
+        and(
+          eq(transactions.status, "POSTED"),
+          inArray(journalEntries.accountId, ccIds),
+          lt(journalEntries.baseAmountMinor, 0),
+          gte(transactions.postedAt, twoMonthsAgoIso)
+        )
+      );
 
     for (const cfg of ccConfigs) {
       const currentCycle = calculateCreditCardDates(
@@ -141,7 +158,6 @@ export async function getAccountsWithCycles() {
     }
 
     for (const e of ccEntries) {
-      if (!ccIds.has(e.accountId) || e.baseAmountMinor >= 0) continue;
       const cfg = ccMap.get(e.accountId);
       const bucket = cardCycles.get(e.accountId);
       if (!cfg || !bucket) continue;
@@ -227,11 +243,12 @@ export async function getStatsData(
   const rows = await db
     .select({
       accountId: journalEntries.accountId,
-      baseAmountMinor: journalEntries.baseAmountMinor,
+      baseAmountMinor: sql<number>`COALESCE(SUM(${journalEntries.baseAmountMinor}), 0)`,
     })
     .from(journalEntries)
     .innerJoin(transactions, eq(journalEntries.transactionId, transactions.id))
-    .where(and(...conditions));
+    .where(and(...conditions))
+    .groupBy(journalEntries.accountId);
 
   let totalIncome = 0;
   let totalExpense = 0;
@@ -248,10 +265,11 @@ export async function getStatsData(
   for (const r of rows) {
     const acc = accMap.get(r.accountId);
     if (!acc) continue;
-    if (acc.type === "INCOME") totalIncome += -r.baseAmountMinor;
-    if (acc.type === "EXPENSE") totalExpense += r.baseAmountMinor;
+    const sumVal = Number(r.baseAmountMinor);
+    if (acc.type === "INCOME") totalIncome += -sumVal;
+    if (acc.type === "EXPENSE") totalExpense += sumVal;
     if (acc.type !== targetType) continue;
-    const amt = targetType === "EXPENSE" ? r.baseAmountMinor : -r.baseAmountMinor;
+    const amt = targetType === "EXPENSE" ? sumVal : -sumVal;
     if (amt <= 0) continue;
 
     const parent = acc.parentId ? accMap.get(acc.parentId) : acc;
