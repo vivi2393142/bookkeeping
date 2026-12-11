@@ -19,10 +19,13 @@ export type AccountType = (typeof ACCOUNT_TYPES)[number];
 export const ACCOUNT_SUBTYPES = [
   "CASH",
   "BANK",
+  "E_WALLET",
   "CREDIT_CARD",
   "LOAN",
   "RECEIVABLE",
   "INVESTMENT",
+  "TIME_DEPOSIT",
+  "OTHER",
 ] as const;
 export type AccountSubtype = (typeof ACCOUNT_SUBTYPES)[number];
 

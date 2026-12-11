@@ -29,10 +29,13 @@ interface AccountRow {
   subtype:
     | "CASH"
     | "BANK"
+    | "E_WALLET"
     | "CREDIT_CARD"
     | "LOAN"
     | "RECEIVABLE"
     | "INVESTMENT"
+    | "TIME_DEPOSIT"
+    | "OTHER"
     | null;
   currency: string;
   includeInTotal: boolean;
@@ -48,20 +51,26 @@ interface AccountRow {
 
 const SUBTYPE_LABELS: Record<string, string> = {
   CASH: "現金",
-  BANK: "銀行帳戶",
   CREDIT_CARD: "信用卡",
-  RECEIVABLE: "應收應付款",
+  BANK: "銀行帳戶",
+  E_WALLET: "電子貨幣",
   INVESTMENT: "投資帳戶",
   LOAN: "貸款",
+  TIME_DEPOSIT: "定期存款",
+  RECEIVABLE: "應收應付款",
+  OTHER: "其他",
 };
 
 const SUBTYPE_OPTIONS = [
   { value: "CASH", label: "現金", type: "ASSET" },
-  { value: "BANK", label: "銀行帳戶", type: "ASSET" },
   { value: "CREDIT_CARD", label: "信用卡", type: "LIABILITY" },
-  { value: "RECEIVABLE", label: "應收應付款", type: "ASSET" },
+  { value: "BANK", label: "銀行帳戶", type: "ASSET" },
+  { value: "E_WALLET", label: "電子貨幣", type: "ASSET" },
   { value: "INVESTMENT", label: "投資帳戶", type: "ASSET" },
   { value: "LOAN", label: "貸款", type: "LIABILITY" },
+  { value: "TIME_DEPOSIT", label: "定期存款", type: "ASSET" },
+  { value: "RECEIVABLE", label: "應收應付款", type: "ASSET" },
+  { value: "OTHER", label: "其他", type: "ASSET" },
 ] as const;
 
 const CURRENCIES = ["TWD", "USD", "JPY", "GBP", "EUR", "HKD"] as const;

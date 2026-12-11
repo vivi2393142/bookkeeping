@@ -64,23 +64,75 @@ function excelSerialToIso(serial: number): string {
 
 function guessAccountDef(name: string, currency: string): ParsedAccountDef {
   const lower = name.toLowerCase();
-  if (name === "現金" || ["歐元", "美金", "泰銖", "港幣", "日幣", "peso"].includes(lower)) {
-    return { name, type: "ASSET", subtype: "CASH", currency, includeInTotal: true };
+  let resolvedCurrency = currency;
+  if (lower.includes("gbp") || name === "英鎊") resolvedCurrency = "GBP";
+  else if (lower.includes("jpy") || name.includes("日幣")) resolvedCurrency = "JPY";
+  else if (lower.includes("hkd") || name === "港幣") resolvedCurrency = "HKD";
+  else if (name === "人民幣") resolvedCurrency = "CNY";
+
+  if (
+    name === "現金" ||
+    ["英鎊", "泰銖", "美金", "peso", "hkd", "日幣", "韓元", "歐元", "澳幣", "🏠"].includes(
+      lower
+    )
+  ) {
+    return { name, type: "ASSET", subtype: "CASH", currency: resolvedCurrency, includeInTotal: true };
+  }
+  if (name === "AP") {
+    return { name, type: "LIABILITY", subtype: "LOAN", currency: resolvedCurrency, includeInTotal: true };
   }
   if (name.includes("AR") || name.includes("收款")) {
-    return { name, type: "ASSET", subtype: "RECEIVABLE", currency, includeInTotal: true };
+    return { name, type: "ASSET", subtype: "RECEIVABLE", currency: resolvedCurrency, includeInTotal: true };
   }
   if (
     name.includes("信用卡") ||
-    name.includes("卡") && !name.includes("悠遊卡") ||
+    name.includes("玫瑰卡") ||
+    name.includes("吉鶴卡") ||
+    name.includes("附卡") ||
     ["@gogo", "flygo"].includes(lower)
   ) {
-    return { name, type: "LIABILITY", subtype: "CREDIT_CARD", currency, includeInTotal: true };
+    return { name, type: "LIABILITY", subtype: "CREDIT_CARD", currency: resolvedCurrency, includeInTotal: true };
   }
-  if (name.includes("證券") || name.includes("基富通")) {
-    return { name, type: "ASSET", subtype: "INVESTMENT", currency, includeInTotal: true };
+  if (
+    name.includes("留學貸") ||
+    name.includes("貸款") ||
+    name === "媽媽預備金" ||
+    name.includes("待繳學費")
+  ) {
+    return { name, type: "LIABILITY", subtype: "LOAN", currency: resolvedCurrency, includeInTotal: true };
   }
-  return { name, type: "ASSET", subtype: "BANK", currency, includeInTotal: true };
+  if (
+    name.includes("證券") ||
+    name.includes("基富通") ||
+    name.includes("大戶投") ||
+    name.includes("投資")
+  ) {
+    return { name, type: "ASSET", subtype: "INVESTMENT", currency: resolvedCurrency, includeInTotal: true };
+  }
+  if (
+    name.includes("LINE Pay") ||
+    name.includes("街口") ||
+    name.includes("街立存") ||
+    name.includes("悠遊卡")
+  ) {
+    return { name, type: "ASSET", subtype: "E_WALLET", currency: resolvedCurrency, includeInTotal: true };
+  }
+  if (name.includes("定存")) {
+    return { name, type: "ASSET", subtype: "TIME_DEPOSIT", currency: resolvedCurrency, includeInTotal: true };
+  }
+  if (
+    name.includes("押金") ||
+    name.includes("農會") ||
+    name.includes("郵局") ||
+    name.includes("公積金") ||
+    name.includes("旅遊基金") ||
+    name.includes("法荷") ||
+    name === "港幣" ||
+    name === "人民幣"
+  ) {
+    return { name, type: "ASSET", subtype: "OTHER", currency: resolvedCurrency, includeInTotal: true };
+  }
+  return { name, type: "ASSET", subtype: "BANK", currency: resolvedCurrency, includeInTotal: true };
 }
 
 function normalizeCell(val: unknown): string {
