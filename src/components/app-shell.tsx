@@ -67,7 +67,7 @@ export function AppShell({
   }, []);
 
   return (
-    <div className="safe-top flex min-h-dvh flex-col bg-[var(--bg-base)] text-[var(--text-primary)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--bg-base)] text-[var(--text-primary)]">
       {pendingHref && pendingHref !== pathname && (
         <div className="fixed inset-x-0 top-0 z-50 h-0.5 animate-pulse bg-[var(--accent)]" />
       )}
@@ -82,7 +82,7 @@ export function AppShell({
         </div>
       )}
 
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
+      <header className="safe-top sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
           <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
             {title}
