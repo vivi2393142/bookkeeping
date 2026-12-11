@@ -203,9 +203,22 @@ export function MonthLedgerView({
       hasHydratedInitial.current = false;
       return;
     }
+    if (!hasAdvancedFilter) {
+      const cached = readClientCache<{
+        items: TxRow[];
+        needsReviewCount: number;
+      }>(`ledger:${month}`);
+      if (cached) {
+        setItems(cached.items);
+        setReviewCount(cached.needsReviewCount);
+        setHasLoaded(true);
+      }
+      load();
+      return;
+    }
     const timer = setTimeout(() => {
       load();
-    }, 120);
+    }, 150);
     return () => clearTimeout(timer);
   }, [month, initialMonth, hasAdvancedFilter, load]);
 

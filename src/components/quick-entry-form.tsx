@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { enqueueOfflineMutation } from "@/lib/offline/queue";
+import { readClientCache, writeClientCache } from "@/lib/client-cache";
 
 interface AccountOption {
   id: string;
@@ -499,8 +500,72 @@ export function QuickEntryForm({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "更新失敗");
+
+        const monthKey = payload.postedAt.slice(0, 7);
+        const cached = readClientCache<{
+          items: Array<{
+            id: string;
+            postedAt: string;
+            description: string;
+            memo: string | null;
+            status: string;
+            source: string;
+            entries: Array<{
+              id: string;
+              accountId: string;
+              accountName: string;
+              accountType: string;
+              amount: number;
+              currency: string;
+              baseAmountMinor: number;
+            }>;
+          }>;
+          needsReviewCount: number;
+        }>(`ledger:${monthKey}`);
+        if (cached) {
+          const baseAmt =
+            currency === "TWD"
+              ? Math.round(evaluated)
+              : Math.round(Number(baseAmountTwd || evaluated));
+          const debitAcc = accounts.find((a) => a.id === debitAccId);
+          const creditAcc = accounts.find((a) => a.id === creditAccId);
+          const updatedItem = {
+            id: editTransactionId,
+            postedAt: payload.postedAt,
+            description: payload.description,
+            memo: payload.memo ?? null,
+            status: "POSTED",
+            source: "MANUAL",
+            entries: [
+              {
+                id: "opt-d",
+                accountId: debitAccId,
+                accountName: debitAcc?.name ?? "",
+                accountType: debitAcc?.type ?? "EXPENSE",
+                amount: baseAmt,
+                currency,
+                baseAmountMinor: baseAmt,
+              },
+              {
+                id: "opt-c",
+                accountId: creditAccId,
+                accountName: creditAcc?.name ?? "",
+                accountType: creditAcc?.type ?? "ASSET",
+                amount: -baseAmt,
+                currency,
+                baseAmountMinor: -baseAmt,
+              },
+            ],
+          };
+          writeClientCache(`ledger:${monthKey}`, {
+            ...cached,
+            items: cached.items.map((it) =>
+              it.id === editTransactionId ? updatedItem : it
+            ),
+          });
+        }
+
         router.push("/");
-        router.refresh();
         return;
       }
 
@@ -515,6 +580,73 @@ export function QuickEntryForm({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "儲存失敗");
+
+        const monthKey = payload.postedAt.slice(0, 7);
+        const cached = readClientCache<{
+          items: Array<{
+            id: string;
+            postedAt: string;
+            description: string;
+            memo: string | null;
+            status: string;
+            source: string;
+            entries: Array<{
+              id: string;
+              accountId: string;
+              accountName: string;
+              accountType: string;
+              amount: number;
+              currency: string;
+              baseAmountMinor: number;
+            }>;
+          }>;
+          needsReviewCount: number;
+        }>(`ledger:${monthKey}`);
+        if (cached && data.id) {
+          const baseAmt =
+            currency === "TWD"
+              ? Math.round(evaluated)
+              : Math.round(Number(baseAmountTwd || evaluated));
+          const legPlusId = toAccountId;
+          const legMinusId = fromAccountId;
+          const plusAcc = accounts.find((a) => a.id === legPlusId);
+          const minusAcc = accounts.find((a) => a.id === legMinusId);
+          const newItem = {
+            id: String(data.id),
+            postedAt: payload.postedAt,
+            description: payload.description,
+            memo: payload.memo ?? null,
+            status: "POSTED",
+            source: "MANUAL",
+            entries: [
+              {
+                id: "opt-p",
+                accountId: legPlusId,
+                accountName: plusAcc?.name ?? "",
+                accountType: plusAcc?.type ?? "EXPENSE",
+                amount: baseAmt,
+                currency,
+                baseAmountMinor: baseAmt,
+              },
+              {
+                id: "opt-m",
+                accountId: legMinusId,
+                accountName: minusAcc?.name ?? "",
+                accountType: minusAcc?.type ?? "ASSET",
+                amount: -baseAmt,
+                currency,
+                baseAmountMinor: -baseAmt,
+              },
+            ],
+          };
+          const merged = [newItem, ...cached.items].sort((a, b) =>
+            b.postedAt.localeCompare(a.postedAt)
+          );
+          writeClientCache(`ledger:${monthKey}`, {
+            ...cached,
+            items: merged,
+          });
+        }
       }
 
       if (stayOnPage) {
@@ -527,7 +659,6 @@ export function QuickEntryForm({
       } else {
         onSuccess?.();
         router.push("/");
-        router.refresh();
       }
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "儲存失敗");
@@ -993,8 +1124,18 @@ export function QuickEntryForm({
               await fetch(`/api/v1/transactions/${editTransactionId}`, {
                 method: "DELETE",
               });
+              const monthKey = selectedDate.toISOString().slice(0, 7);
+              const cached = readClientCache<{
+                items: Array<{ id: string }>;
+                needsReviewCount: number;
+              }>(`ledger:${monthKey}`);
+              if (cached) {
+                writeClientCache(`ledger:${monthKey}`, {
+                  ...cached,
+                  items: cached.items.filter((it) => it.id !== editTransactionId),
+                });
+              }
               router.push("/");
-              router.refresh();
             }}
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--status-alert)] disabled:opacity-50"
           >
@@ -1211,75 +1352,91 @@ export function QuickEntryForm({
             </div>
           )}
 
-          {/* Dock 3: 3-column Category Grid with 2-level accordion */}
+          {/* Dock 3: 3-column Category Grid with inline 2-level accordion */}
           {activeDock === "category" && (
-            <div className="flex flex-col">
-              <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
-                {parentCategories.map((parent) => {
-                  const children = categoryAccounts.filter(
-                    (c) => c.parentId === parent.id
+            <div className="flex flex-col divide-y divide-[var(--border)]">
+              {Array.from(
+                { length: Math.ceil(parentCategories.length / 3) },
+                (_, rowIdx) => {
+                  const rowParents = parentCategories.slice(
+                    rowIdx * 3,
+                    rowIdx * 3 + 3
                   );
-                  const isExpanded = expandedCatParentId === parent.id;
-                  const isSelected = selectedCatId === parent.id;
+                  const rowHasExpanded = rowParents.some(
+                    (p) => p.id === expandedCatParentId
+                  );
                   return (
-                    <button
-                      key={parent.id}
-                      type="button"
-                      onClick={() => {
-                        if (kind === "INCOME") setFromAccountId(parent.id);
-                        else setToAccountId(parent.id);
-
-                        if (children.length > 0) {
-                          setExpandedCatParentId(
-                            isExpanded ? null : parent.id
+                    <div key={rowIdx} className="flex flex-col">
+                      <div className="grid grid-cols-3 divide-x divide-[var(--border)]">
+                        {rowParents.map((parent) => {
+                          const children = categoryAccounts.filter(
+                            (c) => c.parentId === parent.id
                           );
-                        } else {
-                          setActiveDock(kind === "INCOME" ? "to" : "from");
-                        }
-                      }}
-                      className={`flex h-12 flex-col items-center justify-center px-1 text-xs ${
-                        isSelected || isExpanded
-                          ? "font-semibold text-[var(--accent)]"
-                          : ""
-                      }`}
-                    >
-                      <span className="truncate">{parent.name}</span>
-                      {children.length > 0 &&
-                        (isExpanded ? (
-                          <ChevronUp className="h-3 w-3" />
-                        ) : (
-                          <ChevronDown className="h-3 w-3 text-[var(--text-secondary)]" />
-                        ))}
-                    </button>
-                  );
-                })}
-              </div>
+                          const isExpanded = expandedCatParentId === parent.id;
+                          const isSelected = selectedCatId === parent.id;
+                          return (
+                            <button
+                              key={parent.id}
+                              type="button"
+                              onClick={() => {
+                                if (kind === "INCOME") setFromAccountId(parent.id);
+                                else setToAccountId(parent.id);
 
-              {expandedCatParentId && (
-                <div className="border-t border-[var(--border)] bg-[var(--surface-subtle)]">
-                  <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
-                    {categoryAccounts
-                      .filter((c) => c.parentId === expandedCatParentId)
-                      .map((sub) => (
-                        <button
-                          key={sub.id}
-                          type="button"
-                          onClick={() => {
-                            if (kind === "INCOME") setFromAccountId(sub.id);
-                            else setToAccountId(sub.id);
-                            setActiveDock(kind === "INCOME" ? "to" : "from");
-                          }}
-                          className={`flex h-11 items-center justify-center px-1 text-xs ${
-                            selectedCatId === sub.id
-                              ? "font-semibold text-[var(--accent)]"
-                              : ""
-                          }`}
-                        >
-                          <span className="truncate">{sub.name}</span>
-                        </button>
-                      ))}
-                  </div>
-                </div>
+                                if (children.length > 0) {
+                                  setExpandedCatParentId(
+                                    isExpanded ? null : parent.id
+                                  );
+                                } else {
+                                  setActiveDock(kind === "INCOME" ? "to" : "from");
+                                }
+                              }}
+                              className={`flex h-12 flex-col items-center justify-center px-1 text-xs ${
+                                isSelected || isExpanded
+                                  ? "font-semibold text-[var(--accent)]"
+                                  : ""
+                              }`}
+                            >
+                              <span className="truncate">{parent.name}</span>
+                              {children.length > 0 &&
+                                (isExpanded ? (
+                                  <ChevronUp className="h-3 w-3" />
+                                ) : (
+                                  <ChevronDown className="h-3 w-3 text-[var(--text-secondary)]" />
+                                ))}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {rowHasExpanded && expandedCatParentId && (
+                        <div className="border-t border-[var(--border)] bg-[var(--surface-subtle)]">
+                          <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
+                            {categoryAccounts
+                              .filter((c) => c.parentId === expandedCatParentId)
+                              .map((sub) => (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (kind === "INCOME") setFromAccountId(sub.id);
+                                    else setToAccountId(sub.id);
+                                    setActiveDock(kind === "INCOME" ? "to" : "from");
+                                  }}
+                                  className={`flex h-11 items-center justify-center px-1 text-xs ${
+                                    selectedCatId === sub.id
+                                      ? "font-semibold text-[var(--accent)]"
+                                      : ""
+                                  }`}
+                                >
+                                  <span className="truncate">{sub.name}</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
               )}
             </div>
           )}
