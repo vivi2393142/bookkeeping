@@ -39,8 +39,13 @@ export function AppShell({
   headerRight?: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const [pendingHref, setPendingHref] = React.useState<string | null>(null);
   const [online, setOnline] = React.useState(true);
   const [pendingSync, setPendingSync] = React.useState(0);
+
+  React.useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   React.useEffect(() => {
     setOnline(navigator.onLine);
@@ -63,6 +68,9 @@ export function AppShell({
 
   return (
     <div className="safe-top flex min-h-dvh flex-col bg-[var(--bg-base)] text-[var(--text-primary)]">
+      {pendingHref && pendingHref !== pathname && (
+        <div className="fixed inset-x-0 top-0 z-50 h-0.5 animate-pulse bg-[var(--accent)]" />
+      )}
       {(!online || pendingSync > 0) && (
         <div className="flex items-center justify-center gap-2 bg-[var(--status-warning)] px-3 py-1.5 text-xs font-medium text-white">
           <WifiOff className="h-3.5 w-3.5" />
@@ -91,11 +99,13 @@ export function AppShell({
         {children}
       </main>
 
-      {showFab && pathname !== "/quick" && (
+      {showFab && pathname !== "/quick" && !pathname.startsWith("/settings") && (
         <Link
           href="/quick"
+          prefetch={true}
           aria-label="記一筆"
-          className="fixed bottom-20 right-4 z-30 flex h-13 w-13 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] shadow-lg transition-transform active:scale-95 sm:right-[max(1rem,calc(50%-20rem))]"
+          style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}
+          className="fixed right-4 z-40 flex h-13 w-13 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] shadow-lg transition-transform active:scale-95 sm:right-[max(1rem,calc(50%-20rem))]"
         >
           <Plus className="h-6 w-6" />
         </Link>
@@ -106,17 +116,22 @@ export function AppShell({
           aria-label="主導覽列"
           className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md"
         >
-        <div className="mx-auto grid max-w-2xl grid-cols-5 items-center px-1 py-1.5">
+        <div className="mx-auto grid max-w-2xl grid-cols-5 items-center px-1 pt-1.5 pb-1">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            const currentPath = pendingHref ?? pathname;
             const active =
               href === "/"
-                ? pathname === "/" || pathname === "/transactions"
-                : pathname.startsWith(href);
+                ? currentPath === "/" || currentPath === "/transactions"
+                : currentPath.startsWith(href);
             return (
               <Link
                 key={href}
                 href={href}
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-colors ${
+                prefetch={true}
+                onClick={() => {
+                  if (href !== pathname) setPendingHref(href);
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-colors active:scale-95 ${
                   active
                     ? "text-[var(--accent)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
