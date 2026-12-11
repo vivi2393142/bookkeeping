@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { and, desc, eq, gte, like, lt, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, like, lt, lte, or } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -54,7 +54,16 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const query = url.searchParams.get("q")?.trim() ?? "";
   const month = url.searchParams.get("month")?.trim() ?? ""; // YYYY-MM
+  const fromDate = url.searchParams.get("from")?.trim() ?? ""; // YYYY-MM-DD
+  const toDate = url.searchParams.get("to")?.trim() ?? ""; // YYYY-MM-DD
+  const accountId = url.searchParams.get("accountId")?.trim() ?? "";
+  const categoryId = url.searchParams.get("categoryId")?.trim() ?? "";
+  const minAmountRaw = url.searchParams.get("minAmount")?.trim() ?? "";
+  const maxAmountRaw = url.searchParams.get("maxAmount")?.trim() ?? "";
   const limit = Math.min(500, Math.max(10, Number(url.searchParams.get("limit") ?? 100)));
+
+  const allAccounts = await db.select().from(accounts);
+  const accMap = new Map(allAccounts.map((a) => [a.id, a]));
 
   const conditions = [];
   if (query) {
@@ -65,12 +74,76 @@ export async function GET(req: Request) {
       )
     );
   }
-  if (/^\d{4}-\d{2}$/.test(month)) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
+    conditions.push(gte(transactions.postedAt, `${fromDate}T00:00:00.000Z`));
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+    conditions.push(lte(transactions.postedAt, `${toDate}T23:59:59.999Z`));
+  }
+  if (!fromDate && !toDate && /^\d{4}-\d{2}$/.test(month)) {
     const [y, m] = month.split("-").map(Number);
     const start = new Date(Date.UTC(y!, m! - 1, 1)).toISOString();
     const end = new Date(Date.UTC(y!, m!, 1)).toISOString();
     conditions.push(
       and(gte(transactions.postedAt, start), lt(transactions.postedAt, end))
+    );
+  }
+
+  if (accountId) {
+    conditions.push(
+      inArray(
+        transactions.id,
+        db
+          .select({ id: journalEntries.transactionId })
+          .from(journalEntries)
+          .where(eq(journalEntries.accountId, accountId))
+      )
+    );
+  }
+
+  if (categoryId) {
+    const childIds = allAccounts
+      .filter((a) => a.parentId === categoryId)
+      .map((a) => a.id);
+    const targetIds = [categoryId, ...childIds];
+    conditions.push(
+      inArray(
+        transactions.id,
+        db
+          .select({ id: journalEntries.transactionId })
+          .from(journalEntries)
+          .where(inArray(journalEntries.accountId, targetIds))
+      )
+    );
+  }
+
+  const minAmt = minAmountRaw !== "" ? Number(minAmountRaw) : null;
+  const maxAmt = maxAmountRaw !== "" ? Number(maxAmountRaw) : null;
+  if (minAmt !== null && Number.isFinite(minAmt) && minAmt >= 0) {
+    conditions.push(
+      inArray(
+        transactions.id,
+        db
+          .select({ id: journalEntries.transactionId })
+          .from(journalEntries)
+          .where(gte(journalEntries.baseAmountMinor, Math.round(minAmt)))
+      )
+    );
+  }
+  if (maxAmt !== null && Number.isFinite(maxAmt) && maxAmt >= 0) {
+    conditions.push(
+      inArray(
+        transactions.id,
+        db
+          .select({ id: journalEntries.transactionId })
+          .from(journalEntries)
+          .where(
+            and(
+              gte(journalEntries.baseAmountMinor, 1),
+              lte(journalEntries.baseAmountMinor, Math.round(maxAmt))
+            )
+          )
+      )
     );
   }
 
@@ -81,25 +154,30 @@ export async function GET(req: Request) {
     .orderBy(desc(transactions.postedAt))
     .limit(limit);
 
-  const allAccounts = await db.select().from(accounts);
-  const accMap = new Map(allAccounts.map((a) => [a.id, a]));
+  const txIds = txList.map((t) => t.id);
+  const allEntries =
+    txIds.length > 0
+      ? await db
+          .select()
+          .from(journalEntries)
+          .where(inArray(journalEntries.transactionId, txIds))
+      : [];
 
-  const results = [];
-  for (const tx of txList) {
-    const entries = await db
-      .select()
-      .from(journalEntries)
-      .where(eq(journalEntries.transactionId, tx.id));
-
-    results.push({
-      ...tx,
-      entries: entries.map((e) => ({
-        ...e,
-        accountName: accMap.get(e.accountId)?.name ?? e.accountId,
-        accountType: accMap.get(e.accountId)?.type ?? "EXPENSE",
-      })),
-    });
+  const entriesByTx = new Map<string, typeof allEntries>();
+  for (const e of allEntries) {
+    const list = entriesByTx.get(e.transactionId) ?? [];
+    list.push(e);
+    entriesByTx.set(e.transactionId, list);
   }
+
+  const results = txList.map((tx) => ({
+    ...tx,
+    entries: (entriesByTx.get(tx.id) ?? []).map((e) => ({
+      ...e,
+      accountName: accMap.get(e.accountId)?.name ?? e.accountId,
+      accountType: accMap.get(e.accountId)?.type ?? "EXPENSE",
+    })),
+  }));
 
   return NextResponse.json({ transactions: results });
 }

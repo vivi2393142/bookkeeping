@@ -8,6 +8,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Search,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PeriodPickerPopover } from "@/components/period-picker-popover";
@@ -30,6 +32,20 @@ interface TxRow {
   status: string;
   source: string;
   entries: TxEntry[];
+}
+
+interface FilterAccountOption {
+  id: string;
+  name: string;
+  type: string;
+  parentId: string | null;
+  isArchived: boolean;
+}
+
+type SearchPeriodPreset = "all" | "month" | "3m" | "year" | "custom";
+
+function formatLocalYmd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function shiftMonth(monthKey: string, delta: number): string {
@@ -59,21 +75,69 @@ export function MonthLedgerView({
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   });
   const [showSearch, setShowSearch] = React.useState(false);
+  const [showAdvanced, setShowAdvanced] = React.useState(true);
   const [showMonthPicker, setShowMonthPicker] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  const [searchPeriod, setSearchPeriod] = React.useState<SearchPeriodPreset>("all");
+  const [customFrom, setCustomFrom] = React.useState("");
+  const [customTo, setCustomTo] = React.useState("");
+  const [filterAccountId, setFilterAccountId] = React.useState("");
+  const [filterCategoryId, setFilterCategoryId] = React.useState("");
+  const [minAmount, setMinAmount] = React.useState("");
+  const [maxAmount, setMaxAmount] = React.useState("");
+  const [filterAccounts, setFilterAccounts] = React.useState<FilterAccountOption[]>([]);
+
   const [items, setItems] = React.useState<TxRow[]>(() => initialItems ?? []);
   const [reviewCount, setReviewCount] = React.useState(
     () => initialReviewCount ?? 0
   );
   const hasHydratedInitial = React.useRef(Boolean(initialItems));
 
+  const hasAdvancedFilter =
+    Boolean(query.trim()) ||
+    Boolean(filterAccountId) ||
+    Boolean(filterCategoryId) ||
+    Boolean(minAmount.trim()) ||
+    Boolean(maxAmount.trim()) ||
+    (showSearch && searchPeriod !== "month");
+
   const touchStartX = React.useRef<number | null>(null);
   const touchStartY = React.useRef<number | null>(null);
 
-  const load = React.useCallback(async (m: string, q: string) => {
+  React.useEffect(() => {
+    if (!showSearch || filterAccounts.length > 0) return;
+    fetch("/api/v1/accounts")
+      .then((r) => r.json())
+      .then((d) => setFilterAccounts(d.accounts ?? []))
+      .catch(() => {});
+  }, [showSearch, filterAccounts.length]);
+
+  const load = React.useCallback(async () => {
     const params = new URLSearchParams({ limit: "300" });
-    if (q.trim()) params.set("q", q.trim());
-    else params.set("month", m);
+    if (query.trim()) params.set("q", query.trim());
+    if (filterAccountId) params.set("accountId", filterAccountId);
+    if (filterCategoryId) params.set("categoryId", filterCategoryId);
+    if (minAmount.trim()) params.set("minAmount", minAmount.trim());
+    if (maxAmount.trim()) params.set("maxAmount", maxAmount.trim());
+
+    if (!hasAdvancedFilter) {
+      params.set("month", month);
+    } else if (searchPeriod === "month") {
+      params.set("month", month);
+    } else if (searchPeriod === "3m") {
+      const end = new Date();
+      const start = new Date();
+      start.setMonth(start.getMonth() - 3);
+      params.set("from", formatLocalYmd(start));
+      params.set("to", formatLocalYmd(end));
+    } else if (searchPeriod === "year") {
+      const y = new Date().getFullYear();
+      params.set("from", `${y}-01-01`);
+      params.set("to", `${y}-12-31`);
+    } else if (searchPeriod === "custom") {
+      if (customFrom) params.set("from", customFrom);
+      if (customTo) params.set("to", customTo);
+    }
 
     const [txRes, sumRes] = await Promise.all([
       fetch(`/api/v1/transactions?${params.toString()}`),
@@ -83,18 +147,40 @@ export function MonthLedgerView({
     const sumData = await sumRes.json();
     setItems(txData.transactions ?? []);
     setReviewCount(Number(sumData.needsReviewCount ?? 0));
-  }, []);
+  }, [
+    month,
+    query,
+    filterAccountId,
+    filterCategoryId,
+    minAmount,
+    maxAmount,
+    hasAdvancedFilter,
+    searchPeriod,
+    customFrom,
+    customTo,
+  ]);
 
   React.useEffect(() => {
-    if (hasHydratedInitial.current && month === initialMonth && !query) {
+    if (hasHydratedInitial.current && month === initialMonth && !hasAdvancedFilter) {
       hasHydratedInitial.current = false;
       return;
     }
     const timer = setTimeout(() => {
-      load(month, query);
-    }, 100);
+      load();
+    }, 120);
     return () => clearTimeout(timer);
-  }, [month, query, initialMonth, load]);
+  }, [month, initialMonth, hasAdvancedFilter, load]);
+
+  function resetSearchFilters() {
+    setQuery("");
+    setSearchPeriod("all");
+    setCustomFrom("");
+    setCustomTo("");
+    setFilterAccountId("");
+    setFilterCategoryId("");
+    setMinAmount("");
+    setMaxAmount("");
+  }
 
   function onTouchStart(e: React.TouchEvent) {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -110,7 +196,7 @@ export function MonthLedgerView({
     touchStartX.current = null;
     touchStartY.current = null;
 
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && !query) {
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && !hasAdvancedFilter) {
       setMonth((prev) => shiftMonth(prev, dx < 0 ? 1 : -1));
     }
   }
@@ -148,11 +234,22 @@ export function MonthLedgerView({
           )}
           <button
             type="button"
-            onClick={() => setShowSearch((v) => !v)}
+            onClick={() => {
+              if (showSearch) {
+                setShowSearch(false);
+                resetSearchFilters();
+              } else {
+                setShowSearch(true);
+              }
+            }}
             aria-label="搜尋交易"
-            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className={`rounded-lg p-1.5 transition-colors ${
+              showSearch
+                ? "bg-[var(--surface-subtle)] text-[var(--accent)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
           >
-            <Search className="h-4.5 w-4.5" />
+            {showSearch ? <X className="h-4.5 w-4.5" /> : <Search className="h-4.5 w-4.5" />}
           </button>
         </div>
       }
@@ -163,20 +260,150 @@ export function MonthLedgerView({
         onTouchEnd={onTouchEnd}
       >
         {showSearch && (
-          <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-            <Search className="h-4 w-4 text-[var(--text-secondary)]" />
-            <input
-              type="search"
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜尋店名、內容、備註..."
-              className="w-full bg-transparent text-sm outline-none"
-            />
+          <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+            <div className="flex items-center gap-2 rounded-lg bg-[var(--surface-subtle)] px-2.5 py-2">
+              <Search className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+              <input
+                type="search"
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜尋店名、內容、備註..."
+                className="w-full bg-transparent text-sm outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                aria-label="展開或收合進階篩選"
+                className={`rounded-md p-1 ${
+                  showAdvanced
+                    ? "text-[var(--accent)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+              </button>
+            </div>
+
+            {showAdvanced && (
+              <div className="flex flex-col gap-2 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[var(--text-secondary)]">期間</span>
+                    <select
+                      value={searchPeriod}
+                      onChange={(e) =>
+                        setSearchPeriod(e.target.value as SearchPeriodPreset)
+                      }
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                    >
+                      <option value="all">全部（總）</option>
+                      <option value="month">目前月份</option>
+                      <option value="3m">近三個月</option>
+                      <option value="year">今年</option>
+                      <option value="custom">自訂區間</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[var(--text-secondary)]">資產</span>
+                    <select
+                      value={filterAccountId}
+                      onChange={(e) => setFilterAccountId(e.target.value)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                    >
+                      <option value="">全部資產</option>
+                      {filterAccounts
+                        .filter((a) => a.type === "ASSET" || a.type === "LIABILITY")
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                            {a.isArchived ? " (隱藏)" : ""}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[var(--text-secondary)]">類別</span>
+                    <select
+                      value={filterCategoryId}
+                      onChange={(e) => setFilterCategoryId(e.target.value)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                    >
+                      <option value="">全部類別</option>
+                      {filterAccounts
+                        .filter((a) => a.type === "EXPENSE" || a.type === "INCOME")
+                        .map((a) => {
+                          const parent = a.parentId
+                            ? filterAccounts.find((p) => p.id === a.parentId)?.name
+                            : null;
+                          return (
+                            <option key={a.id} value={a.id}>
+                              {parent ? `${parent} / ${a.name}` : a.name}
+                            </option>
+                          );
+                        })}
+                    </select>
+                  </div>
+                </div>
+
+                {searchPeriod === "custom" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      value={customFrom}
+                      onChange={(e) => setCustomFrom(e.target.value)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                    />
+                    <input
+                      type="date"
+                      value={customTo}
+                      onChange={(e) => setCustomTo(e.target.value)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-[11px] text-[var(--text-secondary)]">
+                    金額
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    placeholder="最小"
+                    value={minAmount}
+                    onChange={(e) => setMinAmount(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs tabular-nums"
+                  />
+                  <span className="text-[var(--text-secondary)]">～</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    placeholder="最大"
+                    value={maxAmount}
+                    onChange={(e) => setMaxAmount(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={resetSearchFilters}
+                    className="shrink-0 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    重設
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+              <span>符合條件：{items.length} 筆（最多顯示 300 筆）</span>
+            </div>
           </div>
         )}
 
-        {!query && (
+        {!hasAdvancedFilter && (
           <div className="relative">
             <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
               <button
