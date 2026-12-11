@@ -363,4 +363,70 @@ describe("Daily Real-Life Bookkeeping Scenarios (E2E)", () => {
 
     await assertLedgerBalanced();
   });
+
+  it("handles historical patterns: overseas GBP-to-GBP transfers, excluded club fund, and equity balance adjustments", async () => {
+    await db.insert(schema.accounts).values([
+      { id: "acc-lloyds", name: "Lloyds", type: "ASSET", subtype: "BANK", currency: "GBP", includeInTotal: true, sortOrder: 40 },
+      { id: "acc-revolut", name: "Revolut", type: "ASSET", subtype: "BANK", currency: "GBP", includeInTotal: true, sortOrder: 41 },
+      { id: "acc-club", name: "匹克球公積金", type: "ASSET", subtype: "BANK", currency: "TWD", includeInTotal: false, sortOrder: 42 },
+    ]);
+
+    // 1. Overseas GBP-to-GBP transfer (100.00 GBP = 10000 pence, ~4,120 TWD)
+    const gbpRate = computeFxRateScaled(4120, 10000, "GBP");
+    await recordTransaction(
+      {
+        postedAt: "2026-12-01T00:00:00Z",
+        description: "Lloyds 開帳",
+        entries: [
+          { accountId: "acc-lloyds", amount: 20000, currency: "GBP", exchangeRateScaled: gbpRate, baseAmountMinor: 8240 },
+          { accountId: "acc-equity", amount: -8240, baseAmountMinor: -8240 },
+        ],
+      },
+      db
+    );
+    await recordTransaction(
+      {
+        postedAt: "2026-12-05T10:00:00Z",
+        description: "Lloyds -> Revolut",
+        entries: [
+          { accountId: "acc-revolut", amount: 10000, currency: "GBP", exchangeRateScaled: gbpRate, baseAmountMinor: 4120 },
+          { accountId: "acc-lloyds", amount: -10000, currency: "GBP", exchangeRateScaled: gbpRate, baseAmountMinor: -4120 },
+        ],
+      },
+      db
+    );
+
+    // 2. Excluded club fund (匹克球公積金 includeInTotal = false) must NOT inflate personal net worth
+    await recordTransaction(
+      {
+        postedAt: "2026-12-06T14:00:00Z",
+        description: "球友繳交公積金",
+        entries: [
+          { accountId: "acc-club", amount: 3500, baseAmountMinor: 3500 },
+          { accountId: "acc-equity", amount: -3500, baseAmountMinor: -3500 },
+        ],
+      },
+      db
+    );
+
+    // 3. Balance reconciliation adjustment to EQUITY (cash count discrepancy -50 TWD)
+    await recordTransaction(
+      {
+        postedAt: "2026-12-10T22:00:00Z",
+        description: "現金盤點差額調整",
+        entries: [
+          { accountId: "acc-equity", amount: 50, baseAmountMinor: 50 },
+          { accountId: "acc-cash", amount: -50, baseAmountMinor: -50 },
+        ],
+      },
+      db
+    );
+
+    const summary = await getNetWorthSummary(db);
+    // Only Lloyds (4120) + Revolut (4120) + Cash (-50) = 8190; club fund (3500) excluded!
+    expect(summary.totalAssets).toBe(8190);
+    expect(summary.netTotal).toBe(8190);
+
+    await assertLedgerBalanced();
+  });
 });
