@@ -10,7 +10,8 @@ export async function GET() {
     );
   }
   const env = getEnv();
-  const redirectUri = `${env.NEXT_PUBLIC_APP_URL}/api/auth/callback`;
+  const baseUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  const redirectUri = `${baseUrl}/api/auth/callback`;
   const params = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID!,
     redirect_uri: redirectUri,
