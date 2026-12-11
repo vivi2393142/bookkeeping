@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpDown,
@@ -11,6 +12,7 @@ import {
   ChevronUp,
   Delete,
   Layers,
+  Pencil,
   Plus,
   Trash2,
   X,
@@ -241,13 +243,13 @@ export function QuickEntryForm({
   const touchStartY = React.useRef<number | null>(null);
 
   React.useEffect(() => {
-    if (initialAccounts && (!editTransactionId || initialTransaction)) {
-      return;
-    }
+    const needRates = !initialRates;
+    const needTx = Boolean(editTransactionId && !initialTransaction);
+
     Promise.all([
-      fetch("/api/v1/accounts").then((r) => r.json()),
-      fetch("/api/v1/exchange-rates").then((r) => r.json()),
-      editTransactionId
+      fetch("/api/v1/accounts", { cache: "no-store" }).then((r) => r.json()),
+      needRates ? fetch("/api/v1/exchange-rates").then((r) => r.json()) : Promise.resolve(null),
+      needTx
         ? fetch(`/api/v1/transactions/${editTransactionId}`).then((r) => r.json())
         : Promise.resolve(null),
     ])
@@ -256,7 +258,9 @@ export function QuickEntryForm({
           (a) => !a.isArchived
         );
         setAccounts(list);
-        setRates((rateData.rates ?? []) as ExchangeRateOption[]);
+        if (rateData) {
+          setRates((rateData.rates ?? []) as ExchangeRateOption[]);
+        }
 
         if (txData?.transaction) {
           const tx = txData.transaction as {
@@ -333,30 +337,18 @@ export function QuickEntryForm({
   }, [editTransactionId, initialAccounts, initialTransaction]);
 
   React.useEffect(() => {
-    if (accounts.length === 0 || isEditing) return;
-    const assetLiab = accounts.filter(
-      (a) => a.type === "ASSET" || a.type === "LIABILITY"
-    );
-    const expenses = accounts.filter((a) => a.type === "EXPENSE");
-    const incomes = accounts.filter((a) => a.type === "INCOME");
-
-    if (kind === "EXPENSE") {
-      if (assetLiab[0]) setFromAccountId(assetLiab[0].id);
-      if (expenses[0]) setToAccountId(expenses[0].id);
-    } else if (kind === "INCOME") {
-      if (incomes[0]) setFromAccountId(incomes[0].id);
-      if (assetLiab[0]) setToAccountId(assetLiab[0].id);
+    if (isEditing) return;
+    if (kind === "TRANSFER" && prefilledTransferRef.current) {
+      prefilledTransferRef.current = false;
     } else {
-      if (prefilledTransferRef.current) {
-        prefilledTransferRef.current = false;
-      } else {
-        if (assetLiab[0]) setFromAccountId(assetLiab[0].id);
-        if (assetLiab[1]) setToAccountId(assetLiab[1].id);
-      }
+      setFromAccountId("");
+      setToAccountId("");
+    }
+    if (kind === "TRANSFER") {
       setEnableAr(false);
     }
     setExpandedCatParentId(null);
-  }, [kind, accounts]);
+  }, [kind, isEditing]);
 
   const numericAmount = Number(evaluateCalcExpression(expr) || "0");
 
@@ -430,6 +422,13 @@ export function QuickEntryForm({
     }
     if (!fromAccountId || !toAccountId) {
       setMessage("請選擇帳戶與類別");
+      if (kind === "TRANSFER") {
+        setActiveDock(!fromAccountId ? "from" : "to");
+      } else if (!selectedCatId) {
+        setActiveDock("category");
+      } else {
+        setActiveDock(kind === "INCOME" ? "to" : "from");
+      }
       return;
     }
 
@@ -878,7 +877,11 @@ export function QuickEntryForm({
               <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 由
               </span>
-              <span className="text-sm font-medium">
+              <span
+                className={`text-sm font-medium ${
+                  fromAccountId ? "" : "text-[var(--text-secondary)]"
+                }`}
+              >
                 {getAccountLabel(fromAccountId)}
               </span>
             </button>
@@ -892,7 +895,13 @@ export function QuickEntryForm({
               <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 至
               </span>
-              <span className="text-sm font-medium">{getAccountLabel(toAccountId)}</span>
+              <span
+                className={`text-sm font-medium ${
+                  toAccountId ? "" : "text-[var(--text-secondary)]"
+                }`}
+              >
+                {getAccountLabel(toAccountId)}
+              </span>
             </button>
             <button
               type="button"
@@ -922,7 +931,11 @@ export function QuickEntryForm({
               <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 類別
               </span>
-              <span className="text-sm font-medium">
+              <span
+                className={`text-sm font-medium ${
+                  selectedCatId ? "" : "text-[var(--text-secondary)]"
+                }`}
+              >
                 {getAccountLabel(selectedCatId)}
               </span>
             </button>
@@ -942,7 +955,11 @@ export function QuickEntryForm({
               <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 資產
               </span>
-              <span className="text-sm font-medium">
+              <span
+                className={`text-sm font-medium ${
+                  selectedAssetId ? "" : "text-[var(--text-secondary)]"
+                }`}
+              >
                 {getAccountLabel(selectedAssetId)}
               </span>
             </button>
@@ -1191,19 +1208,39 @@ export function QuickEntryForm({
                   今日
                 </button>
               )}
-              {(activeDock === "from" || activeDock === "to") && (
-                <button
-                  type="button"
-                  onClick={() => setGroupAccounts((v) => !v)}
-                  title="切換平鋪／群組檢視"
-                  className={`rounded p-1 ${
-                    groupAccounts
-                      ? "bg-[var(--accent)] text-white"
-                      : "text-[var(--text-secondary)]"
-                  }`}
+              {activeDock === "category" && (
+                <Link
+                  href="/settings/categories"
+                  aria-label="編輯收支類別"
+                  title="編輯收支類別"
+                  className="rounded p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
-                  <Layers className="h-3.5 w-3.5" />
-                </button>
+                  <Pencil className="h-3.5 w-3.5" />
+                </Link>
+              )}
+              {(activeDock === "from" || activeDock === "to") && (
+                <>
+                  <Link
+                    href="/accounts"
+                    aria-label="編輯資產"
+                    title="編輯資產"
+                    className="rounded p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setGroupAccounts((v) => !v)}
+                    title="切換平鋪／群組檢視"
+                    className={`rounded p-1 ${
+                      groupAccounts
+                        ? "bg-[var(--accent)] text-white"
+                        : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                  </button>
+                </>
               )}
               <button
                 type="button"

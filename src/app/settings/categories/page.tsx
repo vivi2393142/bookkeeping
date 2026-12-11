@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,6 +24,7 @@ interface CategoryRow {
 }
 
 export default function SettingsCategoriesPage() {
+  const router = useRouter();
   const [catType, setCatType] = React.useState<"EXPENSE" | "INCOME">("EXPENSE");
   const [selectedParentId, setSelectedParentId] = React.useState<string | null>(
     null
@@ -99,6 +101,7 @@ export default function SettingsCategoriesPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ orderedIds: nextVisible.map((x) => x.id) }),
     });
+    router.refresh();
   }
 
   function swapItemsLive(sourceId: string, targetId: string) {
@@ -110,6 +113,7 @@ export default function SettingsCategoriesPage() {
       const next = [...prev];
       const [moved] = next.splice(fromIdx, 1);
       next.splice(toIdx, 0, moved!);
+      rowsRef.current = next;
       return next;
     });
   }
