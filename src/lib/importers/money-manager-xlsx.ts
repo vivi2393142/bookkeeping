@@ -364,7 +364,7 @@ export async function executeMoneyManagerImport(
 
     let parentId: string | null = null;
     if (def.parentName) {
-      parentId = getOrCreateAccount(`${def.type}:${def.parentName}`, {
+      parentId = getOrCreateAccount(`${def.type}:${def.parentName}:`, {
         name: def.parentName,
         type: def.type,
         subtype: null,
