@@ -154,8 +154,16 @@ export async function getAccountsWithCycles() {
       const spend = -e.baseAmountMinor;
       if (txCycle.statementMonthKey === bucket.thisMonthKey) {
         bucket.nextCycleSpent += spend;
-      } else if (txCycle.statementMonthKey < bucket.thisMonthKey) {
-        bucket.thisCycleSpent += spend;
+      }
+    }
+
+    for (const r of rows) {
+      const bucket = cardCycles.get(r.id);
+      if (bucket) {
+        bucket.thisCycleSpent = Math.max(
+          0,
+          -Number(r.balanceTwd) - bucket.nextCycleSpent
+        );
       }
     }
   }
