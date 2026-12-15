@@ -96,6 +96,7 @@ export function MonthLedgerView({
 
   const [items, setItems] = React.useState<TxRow[]>(() => initialItems ?? []);
   const [hasLoaded, setHasLoaded] = React.useState(() => Boolean(initialItems));
+  const [unauthorized, setUnauthorized] = React.useState(false);
   const [hideAmounts, toggleHideAmounts] = usePrivacyMask();
   const [reviewCount, setReviewCount] = React.useState(
     () => initialReviewCount ?? 0
@@ -172,6 +173,10 @@ export function MonthLedgerView({
       fetch(`/api/v1/transactions?${params.toString()}`),
       fetch("/api/v1/accounts/summary"),
     ]);
+    if (txRes.status === 401 || sumRes.status === 401) {
+      setUnauthorized(true);
+      return;
+    }
     const txData = await txRes.json();
     const sumData = await sumRes.json();
     const nextItems = (txData.transactions ?? []) as TxRow[];
@@ -295,6 +300,23 @@ export function MonthLedgerView({
       if (e.accountType === "INCOME") monthIncome += -e.baseAmountMinor;
       if (e.accountType === "EXPENSE") monthExpense += e.baseAmountMinor;
     }
+  }
+
+  if (unauthorized) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
+        <h1 className="text-2xl font-semibold">MoneyLog</h1>
+        <p className="text-sm text-[var(--text-secondary)]">
+          請使用白名單 Google 帳號登入。
+        </p>
+        <a
+          href="/api/auth/login"
+          className="rounded-xl bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-[var(--accent-foreground)]"
+        >
+          使用 Google 帳號登入
+        </a>
+      </main>
+    );
   }
 
   return (

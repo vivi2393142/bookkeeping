@@ -100,6 +100,25 @@ export function StatsView({
     writeClientCache(cacheKey, next);
   }, [period, refDate, txType]);
 
+  React.useLayoutEffect(() => {
+    const cacheKey = `stats:${period}:${refDate}:${txType}`;
+    const cached = readClientCache<InitialStatsData>(cacheKey);
+    if (cached) {
+      setLabel(cached.label);
+      setTotalIncome(cached.totalIncome);
+      setTotalExpense(cached.totalExpense);
+      setBreakdown(cached.breakdown);
+    }
+  }, [period, refDate, txType]);
+
+  React.useEffect(() => {
+    const onSynced = () => {
+      void load();
+    };
+    window.addEventListener("moneylog-tx-synced", onSynced);
+    return () => window.removeEventListener("moneylog-tx-synced", onSynced);
+  }, [load]);
+
   React.useEffect(() => {
     if (
       hasHydrated.current &&

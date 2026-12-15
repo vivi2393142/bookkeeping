@@ -98,6 +98,30 @@ export function ReceivablesView({
     });
   }, [targetAccountId]);
 
+  React.useLayoutEffect(() => {
+    const cached = readClientCache<{
+      groups: ArGroupDTO[];
+      payableGroups: ArGroupDTO[];
+      accounts: AccountOption[];
+    }>("receivables");
+    if (cached) {
+      setArGroups(cached.groups);
+      setApGroups(cached.payableGroups);
+      setAccounts(cached.accounts);
+      if (!targetAccountId && cached.accounts[0]) {
+        setTargetAccountId(cached.accounts[0].id);
+      }
+    }
+  }, [targetAccountId]);
+
+  React.useEffect(() => {
+    const onSynced = () => {
+      void load();
+    };
+    window.addEventListener("moneylog-tx-synced", onSynced);
+    return () => window.removeEventListener("moneylog-tx-synced", onSynced);
+  }, [load]);
+
   React.useEffect(() => {
     if (hasHydrated.current) {
       hasHydrated.current = false;
