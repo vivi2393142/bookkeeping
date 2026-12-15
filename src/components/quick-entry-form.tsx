@@ -60,9 +60,12 @@ const SUBTYPE_LABELS: Record<string, string> = {
   CASH: "現金",
   CREDIT_CARD: "信用卡",
   BANK: "銀行帳戶",
-  RECEIVABLE: "應收代墊款",
-  INVESTMENT: "投資",
+  E_WALLET: "電子貨幣",
+  INVESTMENT: "投資帳戶",
   LOAN: "貸款",
+  TIME_DEPOSIT: "定期存款",
+  RECEIVABLE: "應收代墊款",
+  OTHER: "其他",
 };
 
 function formatDateDisplay(d: Date): string {
@@ -282,14 +285,14 @@ export function QuickEntryForm({
     if (!initialAccounts) {
       const cachedAccs = readClientCache<AccountOption[]>("all_accounts");
       if (cachedAccs && cachedAccs.length > 0) {
-        const list = cachedAccs.filter((a) => !a.isArchived);
-        setAccounts(list);
+        setAccounts(cachedAccs);
+        const activeList = cachedAccs.filter((a) => !a.isArchived);
         setFeeExpenseId((prev) => {
           if (prev) return prev;
           const found =
-            list.find((a) => a.type === "EXPENSE" && a.name.includes("手續費")) ??
-            list.find((a) => a.type === "EXPENSE" && a.name === "其他") ??
-            list.find((a) => a.type === "EXPENSE");
+            activeList.find((a) => a.type === "EXPENSE" && a.name.includes("手續費")) ??
+            activeList.find((a) => a.type === "EXPENSE" && a.name === "其他") ??
+            activeList.find((a) => a.type === "EXPENSE");
           return found?.id ?? "";
         });
       }
@@ -344,8 +347,8 @@ export function QuickEntryForm({
         if (rawAccounts.length > 0) {
           writeClientCache("all_accounts", rawAccounts);
         }
+        setAccounts(rawAccounts);
         const list = rawAccounts.filter((a) => !a.isArchived);
-        setAccounts(list);
         setFeeExpenseId((prev) => {
           if (prev) return prev;
           const found =
@@ -428,11 +431,14 @@ export function QuickEntryForm({
     }
   }, [numericAmount, currency, rates]);
 
-  const assetLiabAccounts = accounts.filter(
+  const allAssetLiabAccounts = accounts.filter(
     (a) => a.type === "ASSET" || a.type === "LIABILITY"
   );
+  const assetLiabAccounts = allAssetLiabAccounts.filter((a) => !a.isArchived);
   const categoryType = kind === "INCOME" ? "INCOME" : "EXPENSE";
-  const categoryAccounts = accounts.filter((a) => a.type === categoryType);
+  const categoryAccounts = accounts.filter(
+    (a) => a.type === categoryType && !a.isArchived
+  );
   const parentCategories = categoryAccounts.filter((a) => !a.parentId);
 
   const selectedCatId = kind === "INCOME" ? fromAccountId : toAccountId;
@@ -766,9 +772,9 @@ export function QuickEntryForm({
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
   ];
 
-  // Account grouping
+  // Account grouping (includes hidden/archived accounts dimmed, matching Money Manager)
   const groupedAccounts = new Map<string, AccountOption[]>();
-  for (const a of assetLiabAccounts) {
+  for (const a of allAssetLiabAccounts) {
     const k = a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
     const list = groupedAccounts.get(k) ?? [];
     list.push(a);
@@ -777,7 +783,7 @@ export function QuickEntryForm({
 
   return (
     <div
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-2"
       onTouchStart={(e) => {
         touchStartX.current = e.touches[0]?.clientX ?? null;
         touchStartY.current = e.touches[0]?.clientY ?? null;
@@ -830,7 +836,7 @@ export function QuickEntryForm({
         <button
           type="button"
           onClick={() => setActiveDock("date")}
-          className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+          className={`flex w-full items-center border-b py-2 text-left text-sm ${
             activeDock === "date"
               ? "border-[var(--accent)]"
               : "border-[var(--border)]"
@@ -846,7 +852,7 @@ export function QuickEntryForm({
 
         {/* Amount */}
         <div
-          className={`flex w-full items-center justify-between border-b py-2.5 text-sm ${
+          className={`flex w-full items-center justify-between border-b py-2 text-sm ${
             activeDock === "amount"
               ? "border-[var(--accent)]"
               : "border-[var(--border)]"
@@ -1014,7 +1020,7 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("category")}
-              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+              className={`flex w-full items-center border-b py-2 text-left text-sm ${
                 activeDock === "category"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
@@ -1038,7 +1044,7 @@ export function QuickEntryForm({
               onClick={() =>
                 setActiveDock(kind === "INCOME" ? "to" : "from")
               }
-              className={`flex w-full items-center border-b py-2.5 text-left text-sm ${
+              className={`flex w-full items-center border-b py-2 text-left text-sm ${
                 activeDock === "from" || activeDock === "to"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
@@ -1059,7 +1065,7 @@ export function QuickEntryForm({
         )}
 
         {/* Content & Memo */}
-        <div className="flex items-center border-b border-[var(--border)] py-2.5 text-sm">
+        <div className="flex items-center border-b border-[var(--border)] py-2 text-sm">
           <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
             內容
           </span>
@@ -1069,11 +1075,11 @@ export function QuickEntryForm({
             value={description}
             onFocus={() => setActiveDock("none")}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full bg-transparent outline-none placeholder:text-[var(--text-secondary)]/50"
+            className="w-full bg-transparent text-base outline-none placeholder:text-[var(--text-secondary)]/50 sm:text-sm"
           />
         </div>
 
-        <div className="flex items-center py-2.5 text-sm">
+        <div className="flex items-center py-2 text-sm">
           <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
             備忘錄
           </span>
@@ -1083,7 +1089,7 @@ export function QuickEntryForm({
             value={memo}
             onFocus={() => setActiveDock("none")}
             onChange={(e) => setMemo(e.target.value)}
-            className="w-full bg-transparent outline-none placeholder:text-[var(--text-secondary)]/50"
+            className="w-full bg-transparent text-base outline-none placeholder:text-[var(--text-secondary)]/50 sm:text-sm"
           />
         </div>
       </div>
@@ -1319,7 +1325,7 @@ export function QuickEntryForm({
               {(activeDock === "from" || activeDock === "to") && (
                 <>
                   <Link
-                    href="/accounts"
+                    href="/accounts?edit=1&from=quick"
                     aria-label="編輯資產"
                     title="編輯資產"
                     className="rounded p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -1360,7 +1366,7 @@ export function QuickEntryForm({
                     key={c}
                     type="button"
                     onClick={() => setCurrency(c)}
-                    className={`shrink-0 px-3.5 py-2.5 text-xs font-medium ${
+                    className={`shrink-0 px-3.5 py-1.5 text-xs font-medium ${
                       currency === c
                         ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
                         : "text-[var(--text-secondary)]"
@@ -1370,7 +1376,7 @@ export function QuickEntryForm({
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-4 divide-x divide-y divide-[var(--border)] text-center text-xl font-medium">
+              <div className="grid grid-cols-4 divide-x divide-y divide-[var(--border)] text-center text-lg font-medium">
                 {[
                   "+",
                   "-",
@@ -1397,14 +1403,14 @@ export function QuickEntryForm({
                     key={k}
                     type="button"
                     onClick={() => pressKey(k)}
-                    className={`flex h-14 items-center justify-center active:bg-[var(--surface-subtle)] ${
+                    className={`flex h-11 items-center justify-center active:bg-[var(--surface-subtle)] ${
                       k === "DONE"
-                        ? "bg-[var(--accent)] text-base font-semibold text-[var(--accent-foreground)]"
+                        ? "bg-[var(--accent)] text-sm font-semibold text-[var(--accent-foreground)]"
                         : ""
                     }`}
                   >
                     {k === "DEL" ? (
-                      <Delete className="h-5 w-5" />
+                      <Delete className="h-4.5 w-4.5" />
                     ) : k === "DONE" ? (
                       "確定"
                     ) : (
@@ -1609,64 +1615,83 @@ export function QuickEntryForm({
                   })}
                 </div>
               ) : (
-                <div className="flex flex-col">
-                  <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)]">
-                    {Array.from(groupedAccounts.keys()).map((subKey) => {
-                      const isExp = expandedSubtype === subKey;
+                <div className="flex flex-col divide-y divide-[var(--border)]">
+                  {Array.from(
+                    { length: Math.ceil(groupedAccounts.size / 3) },
+                    (_, rowIdx) => {
+                      const groupKeys = Array.from(groupedAccounts.keys());
+                      const rowKeys = groupKeys.slice(rowIdx * 3, rowIdx * 3 + 3);
+                      const rowHasExpanded =
+                        expandedSubtype !== null && rowKeys.includes(expandedSubtype);
                       return (
-                        <button
-                          key={subKey}
-                          type="button"
-                          onClick={() =>
-                            setExpandedSubtype(isExp ? null : subKey)
-                          }
-                          className={`flex h-12 flex-col items-center justify-center text-xs ${
-                            isExp ? "font-semibold text-[var(--accent)]" : ""
-                          }`}
-                        >
-                          <span>{SUBTYPE_LABELS[subKey] ?? subKey}</span>
-                          {isExp ? (
-                            <ChevronUp className="h-3 w-3" />
-                          ) : (
-                            <ChevronDown className="h-3 w-3 text-[var(--text-secondary)]" />
-                          )}
-                        </button>
+                        <div key={rowIdx} className="flex flex-col">
+                          <div className="grid grid-cols-3 divide-x divide-[var(--border)]">
+                            {rowKeys.map((subKey) => {
+                              const isExp = expandedSubtype === subKey;
+                              return (
+                                <button
+                                  key={subKey}
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedSubtype(isExp ? null : subKey)
+                                  }
+                                  className={`flex h-12 flex-col items-center justify-center px-1 text-xs ${
+                                    isExp ? "font-semibold text-[var(--accent)]" : ""
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {SUBTYPE_LABELS[subKey] ?? subKey}
+                                  </span>
+                                  {isExp ? (
+                                    <ChevronUp className="h-3 w-3" />
+                                  ) : (
+                                    <ChevronDown className="h-3 w-3 text-[var(--text-secondary)]" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {rowHasExpanded &&
+                            expandedSubtype &&
+                            groupedAccounts.get(expandedSubtype) && (
+                              <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)] border-t border-[var(--border)] bg-[var(--surface-subtle)]">
+                                {groupedAccounts.get(expandedSubtype)!.map((acc) => {
+                                  const currentId =
+                                    activeDock === "from" ? fromAccountId : toAccountId;
+                                  return (
+                                    <button
+                                      key={acc.id}
+                                      type="button"
+                                      onClick={() => {
+                                        if (activeDock === "from")
+                                          setFromAccountId(acc.id);
+                                        else setToAccountId(acc.id);
+                                        if (
+                                          kind === "TRANSFER" &&
+                                          activeDock === "from"
+                                        ) {
+                                          setActiveDock("to");
+                                        } else {
+                                          setActiveDock("none");
+                                        }
+                                      }}
+                                      className={`flex h-11 items-center justify-center px-1.5 text-xs ${
+                                        currentId === acc.id
+                                          ? "font-semibold text-[var(--accent)]"
+                                          : acc.isArchived
+                                            ? "text-[var(--text-secondary)]/50"
+                                            : ""
+                                      }`}
+                                    >
+                                      <span className="truncate">{acc.name}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                        </div>
                       );
-                    })}
-                  </div>
-                  {expandedSubtype && groupedAccounts.get(expandedSubtype) && (
-                    <div className="grid grid-cols-3 divide-x divide-y divide-[var(--border)] border-t border-[var(--border)] bg-[var(--surface-subtle)]">
-                      {groupedAccounts.get(expandedSubtype)!.map((acc) => {
-                        const currentId =
-                          activeDock === "from" ? fromAccountId : toAccountId;
-                        return (
-                          <button
-                            key={acc.id}
-                            type="button"
-                            onClick={() => {
-                              if (activeDock === "from")
-                                setFromAccountId(acc.id);
-                              else setToAccountId(acc.id);
-                              if (
-                                kind === "TRANSFER" &&
-                                activeDock === "from"
-                              ) {
-                                setActiveDock("to");
-                              } else {
-                                setActiveDock("none");
-                              }
-                            }}
-                            className={`flex h-11 items-center justify-center px-1.5 text-xs ${
-                              currentId === acc.id
-                                ? "font-semibold text-[var(--accent)]"
-                                : ""
-                            }`}
-                          >
-                            <span className="truncate">{acc.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    }
                   )}
                 </div>
               )}

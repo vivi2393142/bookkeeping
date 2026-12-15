@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  ChevronLeft,
   Eye,
   EyeOff,
   GripVertical,
@@ -96,6 +97,7 @@ export function AccountsManager({
     () => allInit.filter((a) => a.isArchived)
   );
   const [editMode, setEditMode] = React.useState(false);
+  const [fromQuick, setFromQuick] = React.useState(false);
   const [hasLoaded, setHasLoaded] = React.useState(() =>
     Boolean(initialAccounts)
   );
@@ -163,6 +165,13 @@ export function AccountsManager({
   }, []);
 
   React.useLayoutEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("edit") === "1") {
+      setEditMode(true);
+    }
+    if (params.get("from") === "quick") {
+      setFromQuick(true);
+    }
     const cached = readClientCache<AccountRow[]>("accounts");
     if (cached) {
       setAccounts(cached.filter((a) => !a.isArchived));
@@ -357,6 +366,18 @@ export function AccountsManager({
   return (
     <AppShell
       title={editMode ? "編輯" : "資產"}
+      headerLeft={
+        fromQuick ? (
+          <Link
+            href="/quick"
+            className="-ml-1 inline-flex items-center gap-0.5 rounded-lg py-1 pr-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            aria-label="返回記一筆"
+          >
+            <ChevronLeft className="h-5 w-5" />
+            <span>返回</span>
+          </Link>
+        ) : undefined
+      }
       headerRight={
         <div className="flex items-center gap-1">
           <button
