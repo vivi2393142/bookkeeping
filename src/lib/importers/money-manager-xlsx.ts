@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { eq } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { db as defaultDb, type Database } from "@/lib/db";
 import {
@@ -408,8 +409,14 @@ export async function executeMoneyManagerImport(
     includeInTotal: true,
   });
 
-  // Default historical counterparty for x-marked AR items
-  const defaultCounterpartyId = crypto.randomUUID();
+  // Default historical counterparty for x-marked AR items (reuse if already exists)
+  const existingCounterparty = await database
+    .select({ id: counterparties.id })
+    .from(counterparties)
+    .where(eq(counterparties.name, "歷史未結代墊 (待整理)"))
+    .limit(1);
+  const defaultCounterpartyId =
+    existingCounterparty[0]?.id ?? crypto.randomUUID();
   let needsDefaultCounterparty = false;
 
   const txRows: Array<typeof transactions.$inferInsert> = [];

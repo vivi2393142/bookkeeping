@@ -75,8 +75,10 @@ describe("Money Manager .xlsx importer", () => {
     };
 
     const row1 = [46367.5, "現金", "食", "午餐", "牛肉麵", 180, "支出", "", "", 180, "TWD", ""];
-    const row2 = [46367.75, "@gogo", "行", "公車", "悠遊卡", 15, "支出", "", "", 15, "TWD", ""];
-    const row3 = [46368.5, "現金", "食", "晚餐", "便當", 120, "支出", "", "", 120, "TWD", ""];
+    const row2Out = [46367.75, "現金", "AR", "", "x午餐代墊", 100, "轉帳到", "", "", 100, "TWD", ""];
+    const row2In = [46367.75, "AR", "現金", "", "x午餐代墊", 100, "轉帳入", "", "", 100, "TWD", ""];
+    const row3Out = [46368.5, "現金", "AR", "", "x晚餐代墊", 200, "轉帳到", "", "", 200, "TWD", ""];
+    const row3In = [46368.5, "AR", "現金", "", "x晚餐代墊", 200, "轉帳入", "", "", 200, "TWD", ""];
 
     const dbPath = path.join(os.tmpdir(), `mm-patch-test-${Date.now()}.db`);
     const client = createClient({ url: `file:${dbPath}` });
@@ -84,17 +86,22 @@ describe("Money Manager .xlsx importer", () => {
     await migrate(db, { migrationsFolder: "./drizzle" });
 
     try {
-      const first = await executeMoneyManagerImport(buildBuffer([row1, row2]), db);
+      const first = await executeMoneyManagerImport(
+        buildBuffer([row1, row2Out, row2In]),
+        db
+      );
       expect(first.transactionsCreated).toBe(2);
+      expect(first.arRecordsCreated).toBe(1);
 
       const patch = await executeMoneyManagerImport(
-        buildBuffer([row1, row2, row3]),
+        buildBuffer([row1, row2Out, row2In, row3Out, row3In]),
         db,
         undefined,
         { incremental: true }
       );
       expect(patch.skippedCount).toBe(2);
       expect(patch.transactionsCreated).toBe(1);
+      expect(patch.arRecordsCreated).toBe(1);
     } finally {
       client.close();
       if (fs.existsSync(dbPath)) {
