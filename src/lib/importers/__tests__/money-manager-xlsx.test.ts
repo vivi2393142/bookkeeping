@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { describe, expect, it } from "vitest";
+import * as XLSX from "xlsx";
 import * as schema from "@/lib/db/schema";
 import {
   executeMoneyManagerImport,
@@ -61,4 +62,44 @@ describe("Money Manager .xlsx importer", () => {
       }
     }
   }, 30_000);
+
+  it("incremental patch import skips identical transactions and only adds new ones", async () => {
+    const buildBuffer = (rows: unknown[][]) => {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet([
+        ["日期", "資產", "分類", "子分類", "內容", "NTD", "收入/支出", "標籤", "備忘錄", "金額", "幣別", "資產"],
+        ...rows,
+      ]);
+      XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
+      return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+    };
+
+    const row1 = [46367.5, "現金", "食", "午餐", "牛肉麵", 180, "支出", "", "", 180, "TWD", ""];
+    const row2 = [46367.75, "@gogo", "行", "公車", "悠遊卡", 15, "支出", "", "", 15, "TWD", ""];
+    const row3 = [46368.5, "現金", "食", "晚餐", "便當", 120, "支出", "", "", 120, "TWD", ""];
+
+    const dbPath = path.join(os.tmpdir(), `mm-patch-test-${Date.now()}.db`);
+    const client = createClient({ url: `file:${dbPath}` });
+    const db = drizzle(client, { schema });
+    await migrate(db, { migrationsFolder: "./drizzle" });
+
+    try {
+      const first = await executeMoneyManagerImport(buildBuffer([row1, row2]), db);
+      expect(first.transactionsCreated).toBe(2);
+
+      const patch = await executeMoneyManagerImport(
+        buildBuffer([row1, row2, row3]),
+        db,
+        undefined,
+        { incremental: true }
+      );
+      expect(patch.skippedCount).toBe(2);
+      expect(patch.transactionsCreated).toBe(1);
+    } finally {
+      client.close();
+      if (fs.existsSync(dbPath)) {
+        fs.unlinkSync(dbPath);
+      }
+    }
+  });
 });

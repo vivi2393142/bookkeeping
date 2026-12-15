@@ -13,6 +13,7 @@ export async function POST(req: Request) {
     const formData = await req.formData();
     const file = formData.get("file");
     const mode = String(formData.get("mode") ?? "preview");
+    const incremental = formData.get("incremental") !== "false";
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "請選擇 .xlsx 檔案" }, { status: 400 });
@@ -25,7 +26,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ preview });
     }
 
-    const result = await executeMoneyManagerImport(buffer);
+    const result = await executeMoneyManagerImport(buffer, undefined, undefined, {
+      incremental,
+    });
     return NextResponse.json({ result });
   } catch (err) {
     return NextResponse.json(

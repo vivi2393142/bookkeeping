@@ -314,19 +314,33 @@ export function previewMoneyManagerImport(
 export interface ExecuteImportResult {
   accountsCreated: number;
   transactionsCreated: number;
+  skippedCount: number;
   journalEntriesCreated: number;
   arRecordsCreated: number;
   pairedTransfersCount: number;
 }
 
+function buildTxFingerprint(
+  postedAt: string,
+  description: string,
+  legs: Array<{ accountId: string; baseAmountMinor: number }>
+): string {
+  const legSig = legs
+    .map((l) => `${l.accountId}:${l.baseAmountMinor}`)
+    .sort()
+    .join(",");
+  return `${postedAt.slice(0, 16)}|${description.trim()}|${legSig}`;
+}
+
 /**
- * Execute a full, lossless Money Manager .xlsx import inside an atomic DB transaction.
+ * Execute a full or incremental (patch) Money Manager .xlsx import inside an atomic DB transaction.
  * Preserves every row as a balanced double-entry transaction.
  */
 export async function executeMoneyManagerImport(
   buffer: Buffer | Uint8Array,
   database: Database = defaultDb,
-  accountOverrides?: Record<string, Partial<ParsedAccountDef>>
+  accountOverrides?: Record<string, Partial<ParsedAccountDef>>,
+  options?: { incremental?: boolean }
 ): Promise<ExecuteImportResult> {
   const rows = parseMoneyManagerWorkbook(buffer);
   const { paired, unpairedOut, unpairedIn, otherRows } = pairTransfers(rows);
@@ -401,6 +415,41 @@ export async function executeMoneyManagerImport(
   const txRows: Array<typeof transactions.$inferInsert> = [];
   const entryRows: Array<typeof journalEntries.$inferInsert> = [];
   const arRows: Array<typeof arRecords.$inferInsert> = [];
+  let skippedCount = 0;
+
+  const existingFingerprintCounts = new Map<string, number>();
+  if (options?.incremental) {
+    const [existingTxs, existingEntries] = await Promise.all([
+      database
+        .select({
+          id: transactions.id,
+          postedAt: transactions.postedAt,
+          description: transactions.description,
+        })
+        .from(transactions),
+      database
+        .select({
+          transactionId: journalEntries.transactionId,
+          accountId: journalEntries.accountId,
+          baseAmountMinor: journalEntries.baseAmountMinor,
+        })
+        .from(journalEntries),
+    ]);
+    const entriesByTx = new Map<
+      string,
+      Array<{ accountId: string; baseAmountMinor: number }>
+    >();
+    for (const e of existingEntries) {
+      const list = entriesByTx.get(e.transactionId) ?? [];
+      list.push({ accountId: e.accountId, baseAmountMinor: e.baseAmountMinor });
+      entriesByTx.set(e.transactionId, list);
+    }
+    for (const tx of existingTxs) {
+      const legs = entriesByTx.get(tx.id) ?? [];
+      const fp = buildTxFingerprint(tx.postedAt, tx.description, legs);
+      existingFingerprintCounts.set(fp, (existingFingerprintCounts.get(fp) ?? 0) + 1);
+    }
+  }
 
   const buildAmounts = (row: RawMmRow) => {
     const currency = normalizeCurrencyCode(row.currency);
@@ -428,11 +477,21 @@ export async function executeMoneyManagerImport(
     }>
   ) => {
     validateTransactionBalance(legs);
+    const normalizedDesc = description || "(無摘要)";
+    if (options?.incremental) {
+      const fp = buildTxFingerprint(postedAt, normalizedDesc, legs);
+      const count = existingFingerprintCounts.get(fp) ?? 0;
+      if (count > 0) {
+        existingFingerprintCounts.set(fp, count - 1);
+        skippedCount++;
+        return;
+      }
+    }
     const txId = crypto.randomUUID();
     txRows.push({
       id: txId,
       postedAt,
-      description: description || "(無摘要)",
+      description: normalizedDesc,
       memo,
       tags: "[]",
       status: "POSTED",
@@ -608,6 +667,7 @@ export async function executeMoneyManagerImport(
   return {
     accountsCreated: accountsToInsert.length,
     transactionsCreated: txRows.length,
+    skippedCount,
     journalEntriesCreated: entryRows.length,
     arRecordsCreated: arRows.length,
     pairedTransfersCount: paired.length,

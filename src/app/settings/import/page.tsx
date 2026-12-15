@@ -22,6 +22,7 @@ export default function SettingsImportPage() {
   const [preview, setPreview] = React.useState<PreviewSummary | null>(null);
   const [importMsg, setImportMsg] = React.useState<string | null>(null);
   const [importing, setImporting] = React.useState(false);
+  const [incremental, setIncremental] = React.useState(true);
 
   async function handlePreviewXlsx(file: File) {
     setXlsxFile(file);
@@ -49,14 +50,23 @@ export default function SettingsImportPage() {
       const fd = new FormData();
       fd.append("file", xlsxFile);
       fd.append("mode", "execute");
+      fd.append("incremental", incremental ? "true" : "false");
       const res = await fetch("/api/v1/import/money-manager", {
         method: "POST",
         body: fd,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "匯入失敗");
+      try {
+        for (let i = window.localStorage.length - 1; i >= 0; i--) {
+          const k = window.localStorage.key(i);
+          if (k?.startsWith("moneylog_swr_v1:")) {
+            window.localStorage.removeItem(k);
+          }
+        }
+      } catch {}
       setImportMsg(
-        `匯入完成：${data.result.accountsCreated} 個科目、${data.result.transactionsCreated} 筆交易（含 ${data.result.pairedTransfersCount} 組轉帳）、${data.result.arRecordsCreated} 筆未結代墊。`
+        `匯入完成：新增 ${data.result.transactionsCreated} 筆交易、略過 ${data.result.skippedCount ?? 0} 筆重複、新增 ${data.result.accountsCreated} 個科目、${data.result.arRecordsCreated} 筆未結代墊。`
       );
       setPreview(null);
     } catch (err) {
@@ -108,13 +118,22 @@ export default function SettingsImportPage() {
               <li>支出 / 收入：{preview.expenses.toLocaleString()} / {preview.incomes.toLocaleString()} 筆</li>
               <li>偵測帳戶：{preview.accountsDetected.length} 個（{preview.currencies.join(", ")}）</li>
             </ul>
+            <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={incremental}
+                onChange={(e) => setIncremental(e.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>增量補齊模式（一模一樣的略過，只新增缺漏紀錄）</span>
+            </label>
             <button
               type="button"
               disabled={importing}
               onClick={handleExecuteImport}
               className="mt-3 w-full rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
             >
-              {importing ? "匯入中..." : "確認開始匯入"}
+              {importing ? "匯入中..." : incremental ? "開始增量補齊" : "確認全量匯入"}
             </button>
           </div>
         )}
