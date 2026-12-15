@@ -40,7 +40,7 @@ const MENU_GROUPS = [
       },
       {
         href: "/review",
-        label: "待確認紀錄",
+        label: "待審核區",
         desc: "檢視自動推播或待核對交易",
         icon: CheckSquare,
       },

@@ -330,7 +330,7 @@ export function MonthLedgerView({
               className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-foreground)]"
             >
               <CheckSquare className="h-3 w-3" />
-              待確認 {reviewCount}
+              待審核 {reviewCount}
             </Link>
           )}
           <button

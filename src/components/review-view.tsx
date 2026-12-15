@@ -91,7 +91,7 @@ export function ReviewView({
 
   return (
     <AppShell
-      title="待確認"
+      title="待審核區"
       headerRight={
         <Link
           href="/settings"
@@ -111,7 +111,7 @@ export function ReviewView({
 
         {items.length === 0 ? (
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
-            目前沒有待確認的紀錄
+            目前沒有待審核的紀錄
           </div>
         ) : (
           items.map((item) => {
