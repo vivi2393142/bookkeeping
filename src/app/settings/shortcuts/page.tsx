@@ -406,15 +406,29 @@ export default function SettingsShortcutsPage() {
 
   return (
     <AppShell
-      title="iPhone 自動記帳"
+      title={showIngestForm ? (editingIngestId ? "編輯解析規則" : "新增解析規則") : "iPhone 自動記帳"}
       headerRight={
-        <Link
-          href="/settings"
-          className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
-        >
-          <ChevronLeft className="h-4 w-4" />
-          設定
-        </Link>
+        showIngestForm ? (
+          <button
+            type="button"
+            onClick={() => {
+              setShowIngestForm(false);
+              setEditingIngestId(null);
+            }}
+            className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            返回
+          </button>
+        ) : (
+          <Link
+            href="/settings"
+            className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            設定
+          </Link>
+        )
       }
     >
       <div className="flex flex-col gap-4">
@@ -670,38 +684,59 @@ export default function SettingsShortcutsPage() {
                       <button
                         type="button"
                         onClick={() => startEditIngestRule(rule)}
-                        className="flex flex-col items-start gap-1 text-left"
+                        className="flex min-w-0 flex-1 flex-col items-start gap-1.5 text-left"
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-semibold">{rule.name}</span>
-                          <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                          <span className="text-sm font-semibold">{rule.name}</span>
+                          <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-xs text-[var(--text-secondary)]">
                             source: {rule.sourcePattern}
                           </span>
                           {rule.defaultAccountId && paymentMap.get(rule.defaultAccountId) && (
-                            <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                            <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]">
                               預設：{paymentMap.get(rule.defaultAccountId)}
                             </span>
                           )}
                         </div>
-                        <code className="break-all text-[11px] text-[var(--text-secondary)]">
+                        <code className="break-all text-xs text-[var(--text-secondary)]">
                           {rule.regexPattern}
                         </code>
                       </button>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={rule.isEnabled}
-                          onChange={() => handleToggleIngestRule(rule)}
-                          aria-label="啟用規則"
-                          className="h-4 w-4 accent-[var(--accent)]"
-                        />
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleDeleteRule(rule.id, "ingest")}
-                          className="p-1 text-[var(--text-secondary)] hover:text-[var(--status-alert)]"
+                          role="switch"
+                          aria-checked={rule.isEnabled}
+                          aria-label={rule.isEnabled ? "停用規則" : "啟用規則"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleToggleIngestRule(rule);
+                          }}
+                          className="flex items-center justify-center rounded-lg p-1.5"
+                        >
+                          <span
+                            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                              rule.isEnabled
+                                ? "bg-[var(--accent)]"
+                                : "bg-[var(--border)]"
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                rule.isEnabled ? "translate-x-4" : "translate-x-0.5"
+                              }`}
+                            />
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDeleteRule(rule.id, "ingest");
+                          }}
+                          className="rounded-lg p-2 text-[var(--text-secondary)] hover:text-[var(--status-alert)]"
                           aria-label="刪除規則"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
@@ -712,7 +747,7 @@ export default function SettingsShortcutsPage() {
 
             {/* Screenshot analyzer helper */}
             <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <span className="text-xs font-semibold">截圖辨識小幫手</span>
+              <span className="text-sm font-semibold">截圖辨識小幫手</span>
               <p className="text-xs text-[var(--text-secondary)]">
                 懶得手動打字也可以直接上傳銀行／支付通知截圖，由 AI 辨識格式與 Regex。
               </p>
@@ -727,7 +762,7 @@ export default function SettingsShortcutsPage() {
                 <button
                   type="submit"
                   disabled={analyzing || !screenshots?.length}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] py-2 text-xs font-semibold disabled:opacity-50"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] py-2.5 text-xs font-semibold disabled:opacity-50"
                 >
                   {analyzing ? "分析中..." : "分析通知截圖"}
                 </button>
@@ -735,7 +770,7 @@ export default function SettingsShortcutsPage() {
               {analysis && (
                 <div className="flex flex-col gap-2 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs">
                   <p className="font-semibold">來源：{analysis.bankOrWallet}</p>
-                  <pre className="overflow-x-auto rounded bg-[var(--surface)] p-2 font-mono text-[11px]">
+                  <pre className="overflow-x-auto rounded bg-[var(--surface)] p-2 font-mono text-xs">
                     {analysis.regexPattern}
                   </pre>
                   <button
@@ -747,7 +782,7 @@ export default function SettingsShortcutsPage() {
                       setRegexPattern(analysis.regexPattern);
                       setShowIngestForm(true);
                     }}
-                    className="self-start rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-foreground)]"
+                    className="self-start rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-foreground)]"
                   >
                     帶入新增解析規則
                   </button>
