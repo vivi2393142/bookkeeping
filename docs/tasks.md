@@ -296,3 +296,23 @@
   * 匯入並配置 iOS 捷徑（自動擷取通知傳送至 `POST /api/v1/ingest`），驗證端到端：實機觸發推播 \-\> 捷徑送出 \-\> 雙層去重與互補合併 \-\> PWA 審核箱呈現。  
 * 完成定義（DoD）：真實 iOS 設備刷卡通知能於 3 秒內自動送入 LedgerFlow 系統，資料正確入庫。
 
+---
+
+# **Phase 5：自動記帳來源與待串接清單（Automation Backlog）**
+
+本清單追蹤實際日常使用的各通路自動記帳來源設定進度（iOS 捷徑 / 規則 / 去重 / 外部整合），完成一項即可勾選。
+
+## **T-026：各銀行與電子支付通知自動記帳規則設定**
+
+- [ ] **Richart App 通知**（含台新信用卡消費與 Richart 帳戶收付款通知；`source: richart`）
+- [ ] **DAWHO（大戶）App 通知**（含永豐大戶信用卡消費與帳戶收付款通知；`source: dawho`）
+- [ ] **LINE Pay 通知**（須驗證與 Richart / DAWHO 信用卡通知的跨通路去重與互補合併；`source: line_pay`）
+- [ ] **LINE Bank 收付款通知**（`source: line_bank`）
+- [ ] **中國信託 App 收付款通知**（`source: ctbc`）
+- [ ] **LINE Pay Money 送到 LINE App 的通知**（含乘車碼扣款通知；`source: line_pay_money`）
+
+## **T-027：發票存摺 MCP 串接研究與整合**
+
+- [ ] **研究並串接發票存摺開放 MCP**：確認發票存摺 MCP 提供的資料格式與驗證方式，評估自動匯入消費明細、商家品項與輔助分類，並與信用卡／電子支付通知做去重對帳。
+
+
