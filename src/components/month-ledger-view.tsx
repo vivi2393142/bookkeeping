@@ -198,21 +198,49 @@ export function MonthLedgerView({
     customTo,
   ]);
 
+  React.useLayoutEffect(() => {
+    if (hasAdvancedFilter) return;
+    const cached = readClientCache<{
+      items: TxRow[];
+      needsReviewCount: number;
+    }>(`ledger:${month}`);
+    if (cached) {
+      setItems(cached.items);
+      setReviewCount(cached.needsReviewCount);
+      setHasLoaded(true);
+    }
+  }, [month, hasAdvancedFilter]);
+
+  React.useEffect(() => {
+    const onSynced = () => {
+      void load();
+    };
+    window.addEventListener("moneylog-tx-synced", onSynced);
+    return () => window.removeEventListener("moneylog-tx-synced", onSynced);
+  }, [load]);
+
+  React.useEffect(() => {
+    // Pre-warm accounts & exchange rates cache so tapping + (/quick) opens instantaneously
+    fetch("/api/v1/accounts")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.accounts?.length) writeClientCache("all_accounts", d.accounts);
+      })
+      .catch(() => {});
+    fetch("/api/v1/exchange-rates")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.rates?.length) writeClientCache("exchange_rates", d.rates);
+      })
+      .catch(() => {});
+  }, []);
+
   React.useEffect(() => {
     if (hasHydratedInitial.current && month === initialMonth && !hasAdvancedFilter) {
       hasHydratedInitial.current = false;
       return;
     }
     if (!hasAdvancedFilter) {
-      const cached = readClientCache<{
-        items: TxRow[];
-        needsReviewCount: number;
-      }>(`ledger:${month}`);
-      if (cached) {
-        setItems(cached.items);
-        setReviewCount(cached.needsReviewCount);
-        setHasLoaded(true);
-      }
       load();
       return;
     }

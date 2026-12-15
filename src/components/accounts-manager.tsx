@@ -162,6 +162,23 @@ export function AccountsManager({
     writeClientCache("accounts", allAssetLiab);
   }, []);
 
+  React.useLayoutEffect(() => {
+    const cached = readClientCache<AccountRow[]>("accounts");
+    if (cached) {
+      setAccounts(cached.filter((a) => !a.isArchived));
+      setArchivedAccounts(cached.filter((a) => a.isArchived));
+      setHasLoaded(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    const onSynced = () => {
+      void load();
+    };
+    window.addEventListener("moneylog-tx-synced", onSynced);
+    return () => window.removeEventListener("moneylog-tx-synced", onSynced);
+  }, [load]);
+
   React.useEffect(() => {
     if (hasHydrated.current) {
       hasHydrated.current = false;

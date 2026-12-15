@@ -183,20 +183,12 @@ export function QuickEntryForm({
   const [currency, setCurrency] = React.useState("TWD");
   const [baseAmountTwd, setBaseAmountTwd] = React.useState("");
 
-  const [fromAccountId, setFromAccountId] = React.useState(() => {
-    if (initialCreditLeg) return initialCreditLeg.accountId;
-    const def = (initialAccounts ?? []).find(
-      (a) =>
-        (a.type === "ASSET" && a.subtype !== "RECEIVABLE") ||
-        a.type === "LIABILITY"
-    );
-    return def?.id ?? "";
-  });
-  const [toAccountId, setToAccountId] = React.useState(() => {
-    if (initialDebitLeg) return initialDebitLeg.accountId;
-    const def = (initialAccounts ?? []).find((a) => a.type === "EXPENSE");
-    return def?.id ?? "";
-  });
+  const [fromAccountId, setFromAccountId] = React.useState(() =>
+    initialCreditLeg ? initialCreditLeg.accountId : ""
+  );
+  const [toAccountId, setToAccountId] = React.useState(() =>
+    initialDebitLeg ? initialDebitLeg.accountId : ""
+  );
   const [expandedCatParentId, setExpandedCatParentId] = React.useState<
     string | null
   >(null);
@@ -239,8 +231,102 @@ export function QuickEntryForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
   const prefilledTransferRef = React.useRef(false);
+  const hydratedTxRef = React.useRef(Boolean(initialTransaction));
   const touchStartX = React.useRef<number | null>(null);
   const touchStartY = React.useRef<number | null>(null);
+
+  const applyTransactionData = React.useCallback(
+    (tx: {
+      postedAt: string;
+      description: string;
+      memo: string | null;
+      entries: Array<{
+        accountId: string;
+        accountType: string;
+        baseAmountMinor: number;
+      }>;
+    }) => {
+      const d = new Date(tx.postedAt);
+      setSelectedDate(d);
+      setCalYear(d.getFullYear());
+      setCalMonth(d.getMonth());
+      setDescription(tx.description);
+      setMemo(tx.memo ?? "");
+
+      const debitLeg = tx.entries.find((e) => e.baseAmountMinor > 0);
+      const creditLeg = tx.entries.find((e) => e.baseAmountMinor < 0);
+      if (debitLeg) setExpr(String(debitLeg.baseAmountMinor));
+
+      const hasExp = tx.entries.some((e) => e.accountType === "EXPENSE");
+      const hasInc = tx.entries.some((e) => e.accountType === "INCOME");
+      if (hasExp) {
+        setKind("EXPENSE");
+        if (creditLeg) setFromAccountId(creditLeg.accountId);
+        if (debitLeg) setToAccountId(debitLeg.accountId);
+      } else if (hasInc) {
+        setKind("INCOME");
+        if (creditLeg) setFromAccountId(creditLeg.accountId);
+        if (debitLeg) setToAccountId(debitLeg.accountId);
+      } else {
+        setKind("TRANSFER");
+        if (creditLeg) setFromAccountId(creditLeg.accountId);
+        if (debitLeg) setToAccountId(debitLeg.accountId);
+      }
+      setActiveDock("none");
+      hydratedTxRef.current = true;
+    },
+    []
+  );
+
+  React.useLayoutEffect(() => {
+    if (!initialAccounts) {
+      const cachedAccs = readClientCache<AccountOption[]>("all_accounts");
+      if (cachedAccs && cachedAccs.length > 0) {
+        const list = cachedAccs.filter((a) => !a.isArchived);
+        setAccounts(list);
+        setFeeExpenseId((prev) => {
+          if (prev) return prev;
+          const found =
+            list.find((a) => a.type === "EXPENSE" && a.name.includes("手續費")) ??
+            list.find((a) => a.type === "EXPENSE" && a.name === "其他") ??
+            list.find((a) => a.type === "EXPENSE");
+          return found?.id ?? "";
+        });
+      }
+    }
+    if (!initialRates) {
+      const cachedRates = readClientCache<ExchangeRateOption[]>("exchange_rates");
+      if (cachedRates && cachedRates.length > 0) {
+        setRates(cachedRates);
+      }
+    }
+    if (editTransactionId && !hydratedTxRef.current && typeof window !== "undefined") {
+      try {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (!k) continue;
+          if (
+            k.startsWith("moneylog_swr_v1:ledger:") ||
+            k.startsWith("moneylog_swr_v1:account_tx:")
+          ) {
+            const raw = window.localStorage.getItem(k);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw);
+            const items = Array.isArray(parsed) ? parsed : parsed?.items;
+            const found = Array.isArray(items)
+              ? items.find((it: { id?: string }) => it.id === editTransactionId)
+              : null;
+            if (found) {
+              applyTransactionData(found);
+              break;
+            }
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [editTransactionId, initialAccounts, initialRates, applyTransactionData]);
 
   React.useEffect(() => {
     const needRates = !initialRates;
@@ -254,54 +340,33 @@ export function QuickEntryForm({
         : Promise.resolve(null),
     ])
       .then(([accData, rateData, txData]) => {
-        const list = ((accData.accounts ?? []) as AccountOption[]).filter(
-          (a) => !a.isArchived
-        );
+        const rawAccounts = (accData.accounts ?? []) as AccountOption[];
+        if (rawAccounts.length > 0) {
+          writeClientCache("all_accounts", rawAccounts);
+        }
+        const list = rawAccounts.filter((a) => !a.isArchived);
         setAccounts(list);
+        setFeeExpenseId((prev) => {
+          if (prev) return prev;
+          const found =
+            list.find((a) => a.type === "EXPENSE" && a.name.includes("手續費")) ??
+            list.find((a) => a.type === "EXPENSE" && a.name === "其他") ??
+            list.find((a) => a.type === "EXPENSE");
+          return found?.id ?? "";
+        });
         if (rateData) {
-          setRates((rateData.rates ?? []) as ExchangeRateOption[]);
+          const nextRates = (rateData.rates ?? []) as ExchangeRateOption[];
+          setRates(nextRates);
+          if (nextRates.length > 0) {
+            writeClientCache("exchange_rates", nextRates);
+          }
         }
 
-        if (txData?.transaction) {
-          const tx = txData.transaction as {
-            postedAt: string;
-            description: string;
-            memo: string | null;
-            entries: Array<{
-              accountId: string;
-              accountType: string;
-              baseAmountMinor: number;
-            }>;
-          };
-          const d = new Date(tx.postedAt);
-          setSelectedDate(d);
-          setCalYear(d.getFullYear());
-          setCalMonth(d.getMonth());
-          setDescription(tx.description);
-          setMemo(tx.memo ?? "");
-
-          const debitLeg = tx.entries.find((e) => e.baseAmountMinor > 0);
-          const creditLeg = tx.entries.find((e) => e.baseAmountMinor < 0);
-          if (debitLeg) setExpr(String(debitLeg.baseAmountMinor));
-
-          const hasExp = tx.entries.some((e) => e.accountType === "EXPENSE");
-          const hasInc = tx.entries.some((e) => e.accountType === "INCOME");
-          if (hasExp) {
-            setKind("EXPENSE");
-            if (creditLeg) setFromAccountId(creditLeg.accountId);
-            if (debitLeg) setToAccountId(debitLeg.accountId);
-          } else if (hasInc) {
-            setKind("INCOME");
-            if (creditLeg) setFromAccountId(creditLeg.accountId);
-            if (debitLeg) setToAccountId(debitLeg.accountId);
-          } else {
-            setKind("TRANSFER");
-            if (creditLeg) setFromAccountId(creditLeg.accountId);
-            if (debitLeg) setToAccountId(debitLeg.accountId);
-          }
-          setActiveDock("none");
+        if (txData?.transaction && !hydratedTxRef.current) {
+          applyTransactionData(txData.transaction);
           return;
         }
+        if (hydratedTxRef.current) return;
 
         const params =
           typeof window !== "undefined"
@@ -479,28 +544,15 @@ export function QuickEntryForm({
     setMessage(null);
 
     try {
-      if (isEditing && editTransactionId) {
-        const debitAccId = kind === "INCOME" ? toAccountId : toAccountId;
-        const creditAccId = kind === "INCOME" ? fromAccountId : fromAccountId;
-        const res = await fetch(`/api/v1/transactions/${editTransactionId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            postedAt: selectedDate.toISOString(),
-            description: payload.description,
-            memo: payload.memo ?? null,
-            amountTwd:
-              currency === "TWD"
-                ? Math.round(evaluated)
-                : Math.round(Number(baseAmountTwd || evaluated)),
-            debitAccountId: debitAccId,
-            creditAccountId: creditAccId,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "更新失敗");
+      const monthKey = payload.postedAt.slice(0, 7);
+      const baseAmt =
+        currency === "TWD"
+          ? Math.round(evaluated)
+          : Math.round(Number(baseAmountTwd || evaluated));
 
-        const monthKey = payload.postedAt.slice(0, 7);
+      if (isEditing && editTransactionId) {
+        const debitAccId = toAccountId;
+        const creditAccId = fromAccountId;
         const cached = readClientCache<{
           items: Array<{
             id: string;
@@ -522,10 +574,6 @@ export function QuickEntryForm({
           needsReviewCount: number;
         }>(`ledger:${monthKey}`);
         if (cached) {
-          const baseAmt =
-            currency === "TWD"
-              ? Math.round(evaluated)
-              : Math.round(Number(baseAmountTwd || evaluated));
           const debitAcc = accounts.find((a) => a.id === debitAccId);
           const creditAcc = accounts.find((a) => a.id === creditAccId);
           const updatedItem = {
@@ -564,88 +612,132 @@ export function QuickEntryForm({
           });
         }
 
+        void fetch(`/api/v1/transactions/${editTransactionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            postedAt: selectedDate.toISOString(),
+            description: payload.description,
+            memo: payload.memo ?? null,
+            amountTwd: baseAmt,
+            debitAccountId: debitAccId,
+            creditAccountId: creditAccId,
+          }),
+        })
+          .then(() => {
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event("moneylog-tx-synced"));
+            }
+          })
+          .catch(() => {});
+
         router.push("/");
         return;
       }
 
+      const tempId =
+        "opt-" +
+        (typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : String(Date.now()));
+
+      const legPlusId = toAccountId;
+      const legMinusId = fromAccountId;
+      const plusAcc = accounts.find((a) => a.id === legPlusId);
+      const minusAcc = accounts.find((a) => a.id === legMinusId);
+      const newItem = {
+        id: tempId,
+        postedAt: payload.postedAt,
+        description: payload.description,
+        memo: payload.memo ?? null,
+        status: "POSTED",
+        source: "MANUAL",
+        entries: [
+          {
+            id: "opt-p",
+            accountId: legPlusId,
+            accountName: plusAcc?.name ?? "",
+            accountType: plusAcc?.type ?? "EXPENSE",
+            amount: baseAmt,
+            currency,
+            baseAmountMinor: baseAmt,
+          },
+          {
+            id: "opt-m",
+            accountId: legMinusId,
+            accountName: minusAcc?.name ?? "",
+            accountType: minusAcc?.type ?? "ASSET",
+            amount: -baseAmt,
+            currency,
+            baseAmountMinor: -baseAmt,
+          },
+        ],
+      };
+
+      const cached = readClientCache<{
+        items: Array<typeof newItem>;
+        needsReviewCount: number;
+      }>(`ledger:${monthKey}`);
+      const existingItems = cached?.items ?? [];
+      const merged = [newItem, ...existingItems].sort((a, b) =>
+        b.postedAt.localeCompare(a.postedAt)
+      );
+      writeClientCache(`ledger:${monthKey}`, {
+        items: merged,
+        needsReviewCount: cached?.needsReviewCount ?? 0,
+      });
+
+      const cachedAccs = readClientCache<
+        Array<AccountOption & { balanceTwd?: number }>
+      >("accounts");
+      if (cachedAccs) {
+        writeClientCache(
+          "accounts",
+          cachedAccs.map((a) => {
+            if (typeof a.balanceTwd !== "number") return a;
+            if (a.id === legPlusId) return { ...a, balanceTwd: a.balanceTwd + baseAmt };
+            if (a.id === legMinusId) return { ...a, balanceTwd: a.balanceTwd - baseAmt };
+            return a;
+          })
+        );
+      }
+
       if (!navigator.onLine) {
         await enqueueOfflineMutation("/api/v1/transactions", payload);
-        setMessage("已離線暫存，連線後自動同步");
       } else {
-        const res = await fetch("/api/v1/transactions", {
+        void fetch("/api/v1/transactions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          keepalive: true,
           body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "儲存失敗");
-
-        const monthKey = payload.postedAt.slice(0, 7);
-        const cached = readClientCache<{
-          items: Array<{
-            id: string;
-            postedAt: string;
-            description: string;
-            memo: string | null;
-            status: string;
-            source: string;
-            entries: Array<{
-              id: string;
-              accountId: string;
-              accountName: string;
-              accountType: string;
-              amount: number;
-              currency: string;
-              baseAmountMinor: number;
-            }>;
-          }>;
-          needsReviewCount: number;
-        }>(`ledger:${monthKey}`);
-        if (cached && data.id) {
-          const baseAmt =
-            currency === "TWD"
-              ? Math.round(evaluated)
-              : Math.round(Number(baseAmountTwd || evaluated));
-          const legPlusId = toAccountId;
-          const legMinusId = fromAccountId;
-          const plusAcc = accounts.find((a) => a.id === legPlusId);
-          const minusAcc = accounts.find((a) => a.id === legMinusId);
-          const newItem = {
-            id: String(data.id),
-            postedAt: payload.postedAt,
-            description: payload.description,
-            memo: payload.memo ?? null,
-            status: "POSTED",
-            source: "MANUAL",
-            entries: [
-              {
-                id: "opt-p",
-                accountId: legPlusId,
-                accountName: plusAcc?.name ?? "",
-                accountType: plusAcc?.type ?? "EXPENSE",
-                amount: baseAmt,
-                currency,
-                baseAmountMinor: baseAmt,
-              },
-              {
-                id: "opt-m",
-                accountId: legMinusId,
-                accountName: minusAcc?.name ?? "",
-                accountType: minusAcc?.type ?? "ASSET",
-                amount: -baseAmt,
-                currency,
-                baseAmountMinor: -baseAmt,
-              },
-            ],
-          };
-          const merged = [newItem, ...cached.items].sort((a, b) =>
-            b.postedAt.localeCompare(a.postedAt)
-          );
-          writeClientCache(`ledger:${monthKey}`, {
-            ...cached,
-            items: merged,
+        })
+          .then(async (res) => {
+            if (!res.ok) throw new Error("Sync failed");
+            const data = await res.json();
+            if (data.id) {
+              const latest = readClientCache<{
+                items: Array<typeof newItem>;
+                needsReviewCount: number;
+              }>(`ledger:${monthKey}`);
+              if (latest) {
+                writeClientCache(`ledger:${monthKey}`, {
+                  ...latest,
+                  items: latest.items.map((it) =>
+                    it.id === tempId ? { ...it, id: String(data.id) } : it
+                  ),
+                });
+              }
+            }
+          })
+          .catch(async () => {
+            await enqueueOfflineMutation("/api/v1/transactions", payload);
+          })
+          .finally(() => {
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event("moneylog-tx-synced"));
+            }
           });
-        }
       }
 
       if (stayOnPage) {
@@ -1136,11 +1228,7 @@ export function QuickEntryForm({
           <button
             type="button"
             disabled={submitting}
-            onClick={async () => {
-              setSubmitting(true);
-              await fetch(`/api/v1/transactions/${editTransactionId}`, {
-                method: "DELETE",
-              });
+            onClick={() => {
               const monthKey = selectedDate.toISOString().slice(0, 7);
               const cached = readClientCache<{
                 items: Array<{ id: string }>;
@@ -1152,6 +1240,16 @@ export function QuickEntryForm({
                   items: cached.items.filter((it) => it.id !== editTransactionId),
                 });
               }
+              void fetch(`/api/v1/transactions/${editTransactionId}`, {
+                method: "DELETE",
+                keepalive: true,
+              })
+                .then(() => {
+                  if (typeof window !== "undefined") {
+                    window.dispatchEvent(new Event("moneylog-tx-synced"));
+                  }
+                })
+                .catch(() => {});
               router.push("/");
             }}
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--status-alert)] disabled:opacity-50"
