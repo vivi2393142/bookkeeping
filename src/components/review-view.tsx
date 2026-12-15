@@ -95,9 +95,9 @@ export function ReviewView({
       headerRight={
         <Link
           href="/settings"
-          className="inline-flex items-center gap-0.5 text-xs text-[var(--text-secondary)]"
+          className="-mr-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
-          <ChevronLeft className="h-4 w-4" />
+          <ChevronLeft className="h-4.5 w-4.5" />
           設定
         </Link>
       }

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db as defaultDb, type Database } from "@/lib/db";
 import {
   arRecords,
@@ -51,7 +51,8 @@ export async function getOpenArByCounterparty(
     .innerJoin(transactions, eq(journalEntries.transactionId, transactions.id))
     .where(
       and(eq(arRecords.status, "OPEN"), eq(arRecords.direction, direction))
-    );
+    )
+    .orderBy(desc(transactions.postedAt));
 
   const groups = new Map<string, CounterpartyArGroup>();
 
@@ -60,7 +61,7 @@ export async function getOpenArByCounterparty(
     if (!group) {
       group = {
         counterpartyId: row.counterpartyId,
-        counterpartyName: row.counterpartyName,
+        counterpartyName: row.counterpartyName.replace(/\s*\(待整理\)$/, ""),
         totalOpenAmount: 0,
         items: [],
       };

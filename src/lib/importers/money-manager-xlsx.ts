@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { db as defaultDb, type Database } from "@/lib/db";
 import {
@@ -413,7 +413,7 @@ export async function executeMoneyManagerImport(
   const existingCounterparty = await database
     .select({ id: counterparties.id })
     .from(counterparties)
-    .where(eq(counterparties.name, "歷史未結代墊 (待整理)"))
+    .where(inArray(counterparties.name, ["歷史未結代墊", "歷史未結代墊 (待整理)"]))
     .limit(1);
   const defaultCounterpartyId =
     existingCounterparty[0]?.id ?? crypto.randomUUID();
@@ -657,7 +657,7 @@ export async function executeMoneyManagerImport(
     if (needsDefaultCounterparty) {
       await tx
         .insert(counterparties)
-        .values({ id: defaultCounterpartyId, name: "歷史未結代墊 (待整理)" })
+        .values({ id: defaultCounterpartyId, name: "歷史未結代墊" })
         .onConflictDoNothing();
     }
     for (let i = 0; i < txRows.length; i += 200) {
