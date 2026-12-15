@@ -8,6 +8,48 @@
 * 每個原子任務完成後，必須通過該項宣告的驗收標準（Definition of Done, DoD）。  
 * 貨幣處理一律採用最小貨幣單位整數運算（TWD 為整數元，外幣為 minor units 整數，嚴禁浮點數）。
 
+# **進度總覽（Checkbox Checklist）**
+
+## Phase 0：專案初始化與環境建置
+- [x] **T-001**：初始化 Next.js 15+ 應用與 Strict TypeScript 配置
+- [x] **T-002**：設定 Tailwind CSS、調色盤與 Money Manager 色彩系統
+- [x] **T-003**：配置 Drizzle ORM (libSQL / Turso)、SQLite 連線、SheetJS 與壓縮套件
+- [x] **T-004**：配置 `@serwist/next` PWA 運行環境
+- [x] **T-005**：全域驗證與環境變數管理封裝
+
+## Phase 1：複式簿記核心引擎與資料庫 Schema
+- [x] **T-006**：建立帳戶與基礎組態資料表 Schema
+- [x] **T-007**：建立交易、會計分錄、AR 業務關聯與商家規則 Schema
+- [x] **T-008**：實作複式簿記借貸平衡檢核與 TWD 原生整數 / 外幣鎖定匯率運算
+- [x] **T-009**：實作信用卡帳期、月末溢位截斷算法、Auto-debit 自動扣款與分期
+- [x] **T-010**：實作交易寫入事務服務（Ledger Service）與週期性交易排程引擎
+- [x] **T-011**：實作貸款試算與還款排程
+- [x] **T-012**：實作不破壞分錄結構之 AR/AP 應收應付業務服務層
+
+## Phase 2：AI 攝入管線與 iOS 捷徑 API
+- [x] **T-013**：實作 API 認證與雙層去重防護（同來源精準 + 跨通路互補合併）
+- [x] **T-014**：實作商家規則與自訂 Regex 解析規則引擎
+- [x] **T-015**：整合 Gemini 結構化分類管線
+- [x] **T-016**：實作 `POST /api/v1/ingest` 與 `POST /api/v1/ingest/merge` 端點
+
+## Phase 3：PWA 介面與核心財務工作流
+- [x] **T-017**：建立應用佈局與離線狀態提示列
+- [x] **T-018**：實作 Money Manager 三欄資產負債看板、多維度視圖與帳戶分組
+- [x] **T-019**：實作 Needs Review 審核箱（大項目/子項目切換、備忘補寫與商家規則記憶）
+- [x] **T-020**：實作快速記帳（單頁鍵盤、Optimistic Save、一鍵轉 AR/AP 拆帳）
+- [x] **T-021**：實作專屬「AR/AP 沖銷看板」（搜尋、勾選項目 + 收款帳戶一鍵平帳）
+- [x] **T-022**：實作信用卡帳期、週期交易與貸款試算管理頁
+- [x] **T-023**：實作本機離線佇列、背景同步與 Local-First 快取
+
+## Phase 4：Money Manager .xlsx 歷史遷移與生產佈署
+- [x] **T-024**：實作 Money Manager 12 欄 `.xlsx` 轉換與匯入工具（CLI + 網頁精靈）
+- [x] **T-024B**：實作通用格式備份引擎（`.zip` / `.xlsx`）、Google Drive 備份與一鍵還原
+- [x] **T-025**：免費雲端部署（Vercel + Turso）與 Google OAuth 登入驗證
+
+## Phase 5：自動記帳來源與待串接清單（進行中）
+- [ ] **T-026**：各銀行與電子支付通知自動記帳規則設定（6 項來源待實機設定）
+- [ ] **T-027**：發票存摺 MCP 串接研究與整合
+
 # **階段概覽**
 
 * **Phase 0 (ENV-INIT)：**全免費 Serverless 專案初始化（Vercel \+ Turso/libSQL \+ Gemini 2.5 Flash-Lite \+ SheetJS）  
