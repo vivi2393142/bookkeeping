@@ -407,7 +407,7 @@ export default function SettingsShortcutsPage() {
   return (
     <AppShell
       title={showIngestForm ? (editingIngestId ? "編輯解析規則" : "新增解析規則") : "iPhone 自動記帳"}
-      headerRight={
+      headerLeft={
         showIngestForm ? (
           <button
             type="button"
@@ -415,17 +415,17 @@ export default function SettingsShortcutsPage() {
               setShowIngestForm(false);
               setEditingIngestId(null);
             }}
-            className="-mr-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <ChevronLeft className="h-4.5 w-4.5" />
+            <ChevronLeft className="h-5 w-5" />
             返回
           </button>
         ) : (
           <Link
             href="/settings"
-            className="-mr-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <ChevronLeft className="h-4.5 w-4.5" />
+            <ChevronLeft className="h-5 w-5" />
             設定
           </Link>
         )

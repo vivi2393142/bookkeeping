@@ -132,39 +132,39 @@ export default function SettingsCategoriesPage() {
   return (
     <AppShell
       title={selectedParent ? selectedParent.name : "收支類別"}
-      headerRight={
-        <div className="flex items-center gap-2">
+      headerLeft={
+        selectedParent ? (
           <button
             type="button"
-            onClick={() => setEditMode((v) => !v)}
-            aria-label={editMode ? "完成排序" : "編輯排序"}
-            className="rounded-lg p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            onClick={() => setSelectedParentId(null)}
+            className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            {editMode ? (
-              <X className="h-4.5 w-4.5" />
-            ) : (
-              <Pencil className="h-4 w-4" />
-            )}
+            <ChevronLeft className="h-5 w-5" />
+            上層
           </button>
-          {selectedParent ? (
-            <button
-              type="button"
-              onClick={() => setSelectedParentId(null)}
-              className="-mr-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <ChevronLeft className="h-4.5 w-4.5" />
-              上層
-            </button>
+        ) : (
+          <Link
+            href="/settings"
+            className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronLeft className="h-5 w-5" />
+            設定
+          </Link>
+        )
+      }
+      headerRight={
+        <button
+          type="button"
+          onClick={() => setEditMode((v) => !v)}
+          aria-label={editMode ? "完成排序" : "編輯排序"}
+          className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          {editMode ? (
+            <X className="h-4.5 w-4.5" />
           ) : (
-            <Link
-              href="/settings"
-              className="-mr-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <ChevronLeft className="h-4.5 w-4.5" />
-              設定
-            </Link>
+            <Pencil className="h-4 w-4" />
           )}
-        </div>
+        </button>
       }
     >
       <div className="flex flex-col gap-3">

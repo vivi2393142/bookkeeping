@@ -115,24 +115,24 @@ export default function SettingsRecurringPage() {
   return (
     <AppShell
       title="重複設定"
+      headerLeft={
+        <Link
+          href="/settings"
+          className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <ChevronLeft className="h-5 w-5" />
+          設定
+        </Link>
+      }
       headerRight={
-        <div className="flex items-center gap-2">
-          <Link
-            href="/settings"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
-            <ChevronLeft className="h-4.5 w-4.5" />
-            設定
-          </Link>
-          <button
-            type="button"
-            onClick={() => setShowAdd((v) => !v)}
-            className="rounded-lg p-1 text-[var(--text-secondary)]"
-            aria-label="新增重複規則"
-          >
-            <Plus className="h-5 w-5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowAdd((v) => !v)}
+          className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          aria-label="新增重複規則"
+        >
+          <Plus className="h-5 w-5" />
+        </button>
       }
     >
       <div className="flex flex-col gap-3">

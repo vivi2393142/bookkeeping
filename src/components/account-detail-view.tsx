@@ -251,26 +251,26 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
   return (
     <AppShell
       title={account?.name ?? "帳戶明細"}
+      headerLeft={
+        <Link
+          href="/accounts"
+          className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <ChevronLeft className="h-5 w-5" />
+          資產
+        </Link>
+      }
       headerRight={
-        <div className="flex items-center gap-2">
-          <Link
-            href="/accounts"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        account ? (
+          <button
+            type="button"
+            onClick={openEdit}
+            aria-label="編輯帳戶設定"
+            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <ChevronLeft className="h-4.5 w-4.5" />
-            資產
-          </Link>
-          {account && (
-            <button
-              type="button"
-              onClick={openEdit}
-              aria-label="編輯帳戶設定"
-              className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+            <Pencil className="h-4.5 w-4.5" />
+          </button>
+        ) : undefined
       }
     >
       <div className="flex flex-col gap-3">
