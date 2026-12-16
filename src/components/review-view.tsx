@@ -40,12 +40,13 @@ export interface ReviewItemDTO {
 function buildInitialEdits(revItems: ReviewItemDTO[]) {
   const init: Record<
     string,
-    { debitId: string; creditId: string; remember: boolean }
+    { description: string; debitId: string; creditId: string; remember: boolean }
   > = {};
   for (const item of revItems) {
     const d = item.entries.find((e) => e.baseAmountMinor > 0);
     const c = item.entries.find((e) => e.baseAmountMinor < 0);
     init[item.id] = {
+      description: item.description,
       debitId: d?.accountId ?? "",
       creditId: c?.accountId ?? "",
       remember: true,
@@ -69,18 +70,29 @@ export function ReviewView({
   );
   const [expandedRaw, setExpandedRaw] = React.useState<Record<string, boolean>>({});
   const swipeStartX = React.useRef<Record<string, number>>({});
+  const pendingOpsRef = React.useRef(0);
+  const dismissedIdsRef = React.useRef<Set<string>>(new Set());
 
   const load = React.useCallback(async () => {
     const [revRes, accRes] = await Promise.all([
       fetch("/api/v1/reviews"),
       fetch("/api/v1/accounts"),
     ]);
+    if (pendingOpsRef.current > 0) return;
     const revData = await revRes.json();
     const accData = await accRes.json();
-    const revItems = (revData.items ?? []) as ReviewItemDTO[];
+    const revItems = ((revData.items ?? []) as ReviewItemDTO[]).filter(
+      (it) => !dismissedIdsRef.current.has(it.id)
+    );
     setItems(revItems);
     setAccounts(accData.accounts ?? []);
-    setEdits(buildInitialEdits(revItems));
+    setEdits((prev) => {
+      const fresh = buildInitialEdits(revItems);
+      for (const id of Object.keys(fresh)) {
+        if (prev[id]) fresh[id] = prev[id];
+      }
+      return fresh;
+    });
   }, []);
 
   const accountNameMap = React.useMemo(
@@ -98,24 +110,53 @@ export function ReviewView({
 
   async function approve(item: ReviewItemDTO) {
     const edit = edits[item.id];
+    const nextDesc = edit?.description.trim() || item.description;
+    dismissedIdsRef.current.add(item.id);
+    pendingOpsRef.current += 1;
     setItems((prev) => prev.filter((it) => it.id !== item.id));
-    await fetch("/api/v1/reviews", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        transactionId: item.id,
-        debitAccountId: edit?.debitId || undefined,
-        creditAccountId: edit?.creditId || undefined,
-        rememberMerchantPattern: edit?.remember ? item.description : undefined,
-      }),
-    });
-    void load();
+    try {
+      await fetch("/api/v1/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transactionId: item.id,
+          description: nextDesc,
+          debitAccountId: edit?.debitId || undefined,
+          creditAccountId: edit?.creditId || undefined,
+          rememberMerchantPattern: edit?.remember ? nextDesc : undefined,
+        }),
+      });
+      if (typeof window !== "undefined") {
+        try {
+          for (let i = window.localStorage.length - 1; i >= 0; i--) {
+            const k = window.localStorage.key(i);
+            if (k?.startsWith("moneylog_swr_v1:ledger:")) {
+              window.localStorage.removeItem(k);
+            }
+          }
+          window.dispatchEvent(new Event("moneylog-tx-synced"));
+        } catch {}
+      }
+    } finally {
+      pendingOpsRef.current = Math.max(0, pendingOpsRef.current - 1);
+      if (pendingOpsRef.current === 0) {
+        void load();
+      }
+    }
   }
 
   async function removeItem(id: string) {
+    dismissedIdsRef.current.add(id);
+    pendingOpsRef.current += 1;
     setItems((prev) => prev.filter((it) => it.id !== id));
-    await fetch(`/api/v1/transactions/${id}`, { method: "DELETE" });
-    void load();
+    try {
+      await fetch(`/api/v1/transactions/${id}`, { method: "DELETE" });
+    } finally {
+      pendingOpsRef.current = Math.max(0, pendingOpsRef.current - 1);
+      if (pendingOpsRef.current === 0) {
+        void load();
+      }
+    }
   }
 
   return (
@@ -153,6 +194,7 @@ export function ReviewView({
             } catch {}
 
             const edit = edits[item.id] ?? {
+              description: item.description,
               debitId: "",
               creditId: "",
               remember: true,
@@ -178,12 +220,21 @@ export function ReviewView({
                 }}
                 className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
               >
-                {/* 1. Header: Title + Amount + Local Time */}
+                {/* 1. Header: Editable Description + Amount + Local Time */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">
-                      {item.description}
-                    </p>
+                    <input
+                      type="text"
+                      value={edit.description}
+                      onChange={(e) =>
+                        setEdits({
+                          ...edits,
+                          [item.id]: { ...edit, description: e.target.value },
+                        })
+                      }
+                      placeholder="輸入說明或商家名稱..."
+                      className="w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold text-[var(--text-primary)] placeholder:font-normal placeholder:text-[var(--text-secondary)]/50 focus:border-[var(--border)] focus:bg-[var(--surface-subtle)] focus:outline-none"
+                    />
                     <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                       <span className="tabular-nums">
                         {formatLocalTimestamp(item.postedAt)}
