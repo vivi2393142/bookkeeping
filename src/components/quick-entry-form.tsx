@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Copy,
   Delete,
   Layers,
   Pencil,
@@ -241,8 +242,10 @@ export function QuickEntryForm({
     () => initialRates ?? []
   );
   const [submitting, setSubmitting] = React.useState(false);
+  const [showCopyMenu, setShowCopyMenu] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
   const prefilledTransferRef = React.useRef(false);
+  const copiedTxRef = React.useRef(false);
   const hydratedTxRef = React.useRef(Boolean(initialTransaction));
   const touchStartX = React.useRef<number | null>(null);
   const touchStartY = React.useRef<number | null>(null);
@@ -312,7 +315,17 @@ export function QuickEntryForm({
         setRates(cachedRates);
       }
     }
-    if (editTransactionId && !hydratedTxRef.current && typeof window !== "undefined") {
+    const targetTxId =
+      editTransactionId ??
+      (typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("copyFrom") ?? undefined
+        : undefined);
+    const copyDateMode =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("dateMode")
+        : null;
+
+    if (targetTxId && !hydratedTxRef.current && typeof window !== "undefined") {
       try {
         for (let i = 0; i < window.localStorage.length; i++) {
           const k = window.localStorage.key(i);
@@ -326,10 +339,18 @@ export function QuickEntryForm({
             const parsed = JSON.parse(raw);
             const items = Array.isArray(parsed) ? parsed : parsed?.items;
             const found = Array.isArray(items)
-              ? items.find((it: { id?: string }) => it.id === editTransactionId)
+              ? items.find((it: { id?: string }) => it.id === targetTxId)
               : null;
             if (found) {
+              if (!editTransactionId) copiedTxRef.current = true;
               applyTransactionData(found);
+              if (!editTransactionId && copyDateMode === "now") {
+                const now = new Date();
+                setSelectedDate(now);
+                setCalYear(now.getFullYear());
+                setCalMonth(now.getMonth());
+              }
+              if (!editTransactionId) setActiveDock("amount");
               break;
             }
           }
@@ -355,14 +376,23 @@ export function QuickEntryForm({
   }, [editTransactionId, initialAccounts, initialRates, applyTransactionData]);
 
   React.useEffect(() => {
+    const copyFrom =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("copyFrom")
+        : null;
+    const copyDateMode =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("dateMode")
+        : null;
+    const targetTxId = editTransactionId ?? copyFrom;
     const needRates = !initialRates;
-    const needTx = Boolean(editTransactionId && !initialTransaction);
+    const needTx = Boolean(targetTxId && !initialTransaction && !hydratedTxRef.current);
 
     Promise.all([
       fetch("/api/v1/accounts", { cache: "no-store" }).then((r) => r.json()),
       needRates ? fetch("/api/v1/exchange-rates").then((r) => r.json()) : Promise.resolve(null),
       needTx
-        ? fetch(`/api/v1/transactions/${editTransactionId}`).then((r) => r.json())
+        ? fetch(`/api/v1/transactions/${targetTxId}`).then((r) => r.json())
         : Promise.resolve(null),
     ])
       .then(([accData, rateData, txData]) => {
@@ -389,7 +419,15 @@ export function QuickEntryForm({
         }
 
         if (txData?.transaction && !hydratedTxRef.current) {
+          if (!editTransactionId) copiedTxRef.current = true;
           applyTransactionData(txData.transaction);
+          if (!editTransactionId && copyDateMode === "now") {
+            const now = new Date();
+            setSelectedDate(now);
+            setCalYear(now.getFullYear());
+            setCalMonth(now.getMonth());
+          }
+          if (!editTransactionId) setActiveDock("amount");
           return;
         }
         if (hydratedTxRef.current) return;
@@ -424,6 +462,10 @@ export function QuickEntryForm({
 
   React.useEffect(() => {
     if (isEditing) return;
+    if (copiedTxRef.current) {
+      copiedTxRef.current = false;
+      return;
+    }
     if (kind === "TRANSFER" && prefilledTransferRef.current) {
       prefilledTransferRef.current = false;
     } else {
@@ -1242,61 +1284,97 @@ export function QuickEntryForm({
         </p>
       )}
 
-      {/* Save & Cancel / Delete buttons */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* Save & Copy / Delete / Cancel buttons */}
+      <div className={isEditing && editTransactionId ? "grid grid-cols-4 gap-2" : "grid grid-cols-3 gap-2"}>
         <button
           type="button"
           disabled={submitting}
           onClick={() => saveTransaction(false)}
-          className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] py-2.5 text-sm font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
+          className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] py-2.5 text-sm font-semibold text-[var(--accent-foreground)] transition-all duration-75 active:scale-[0.98] disabled:opacity-50"
         >
           <Check className="h-4 w-4" />
           {submitting ? "儲存中..." : "儲存"}
         </button>
         {isEditing && editTransactionId ? (
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => {
-              const monthKey = selectedDate.toISOString().slice(0, 7);
-              const cached = readClientCache<{
-                items: Array<{ id: string }>;
-                needsReviewCount: number;
-              }>(`ledger:${monthKey}`);
-              if (cached) {
-                writeClientCache(`ledger:${monthKey}`, {
-                  ...cached,
-                  items: cached.items.filter((it) => it.id !== editTransactionId),
-                });
-              }
-              void fetch(`/api/v1/transactions/${editTransactionId}`, {
-                method: "DELETE",
-                keepalive: true,
-              })
-                .then(() => {
-                  if (typeof window !== "undefined") {
-                    window.dispatchEvent(new Event("moneylog-tx-synced"));
-                  }
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setShowCopyMenu((v) => !v)}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--text-primary)] transition-all duration-75 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Copy className="h-4 w-4" />
+              複製
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                const monthKey = selectedDate.toISOString().slice(0, 7);
+                const cached = readClientCache<{
+                  items: Array<{ id: string }>;
+                  needsReviewCount: number;
+                }>(`ledger:${monthKey}`);
+                if (cached) {
+                  writeClientCache(`ledger:${monthKey}`, {
+                    ...cached,
+                    items: cached.items.filter((it) => it.id !== editTransactionId),
+                  });
+                }
+                void fetch(`/api/v1/transactions/${editTransactionId}`, {
+                  method: "DELETE",
+                  keepalive: true,
                 })
-                .catch(() => {});
-              router.push("/");
-            }}
-            className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--status-alert)] disabled:opacity-50"
-          >
-            <Trash2 className="h-4 w-4" />
-            刪除
-          </button>
+                  .then(() => {
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(new Event("moneylog-tx-synced"));
+                    }
+                  })
+                  .catch(() => {});
+                router.push("/");
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--status-alert)] transition-all duration-75 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              刪除
+            </button>
+          </>
         ) : (
           <button
             type="button"
             disabled={submitting}
             onClick={() => router.push("/")}
-            className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--text-secondary)] disabled:opacity-50"
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-sm font-medium text-[var(--text-secondary)] transition-all duration-75 active:scale-[0.98] disabled:opacity-50"
           >
             取消
           </button>
         )}
       </div>
+
+      {isEditing && editTransactionId && showCopyMenu && (
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowCopyMenu(false);
+              router.push(`/quick?copyFrom=${encodeURIComponent(editTransactionId)}&dateMode=now`);
+            }}
+            className="rounded-lg bg-[var(--surface-subtle)] py-2 text-xs font-semibold text-[var(--text-primary)] active:bg-[var(--border)]/60"
+          >
+            複製為當下日期
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowCopyMenu(false);
+              router.push(`/quick?copyFrom=${encodeURIComponent(editTransactionId)}&dateMode=source`);
+            }}
+            className="rounded-lg bg-[var(--surface-subtle)] py-2 text-xs font-semibold text-[var(--text-primary)] active:bg-[var(--border)]/60"
+          >
+            複製為來源日期
+          </button>
+        </div>
+      )}
 
       {/* Bottom Contextual Picker Dock */}
       {activeDock !== "none" && (
