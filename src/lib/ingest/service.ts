@@ -150,10 +150,10 @@ export async function processIngestRequest(
     throw new Error("系統尚未初始化基本帳戶與費用科目，請先建立或匯入帳本");
   }
 
-  // Layer 2: Cross-channel ±3 minute (±180s) same-amount candidate check
+  // Layer 2: Cross-channel ±10 minute (±600s) same-amount candidate check
   const centerMs = new Date(timestampIso).getTime();
-  const windowStartIso = new Date(centerMs - 180_000).toISOString();
-  const windowEndIso = new Date(centerMs + 180_000).toISOString();
+  const windowStartIso = new Date(centerMs - 600_000).toISOString();
+  const windowEndIso = new Date(centerMs + 600_000).toISOString();
 
   const candidateRows = await database
     .select({
@@ -245,7 +245,7 @@ export async function processIngestRequest(
       merged_with_id: candidate.txId,
       possible_duplicate_of: null,
       parsed_data: null,
-      reasoning: "跨通路 ±3 分鐘同金額通知已自動資訊互補合併",
+      reasoning: "跨通路 ±10 分鐘同金額通知已自動資訊互補合併",
     };
   }
 
