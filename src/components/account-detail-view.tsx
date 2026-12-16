@@ -239,7 +239,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
     account?.creditCardConfig?.autoDebitAccountId
       ? `&from=${encodeURIComponent(account.creditCardConfig.autoDebitAccountId)}`
       : ""
-  }`;
+  }&desc=${encodeURIComponent("結算")}`;
 
   const bankAccounts = allAccounts.filter(
     (a) =>

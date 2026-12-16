@@ -68,6 +68,15 @@ const SUBTYPE_LABELS: Record<string, string> = {
   OTHER: "其他",
 };
 
+function formatExprDisplay(raw: string): string {
+  if (!raw) return "0";
+  return raw.replace(/\d+(?:\.\d*)?/g, (numStr) => {
+    const [intPart, decPart] = numStr.split(".");
+    const formattedInt = intPart ? Number(intPart).toLocaleString("en-US") : "0";
+    return decPart !== undefined ? `${formattedInt}.${decPart}` : formattedInt;
+  });
+}
+
 function formatDateDisplay(d: Date): string {
   const days = ["日", "一", "二", "三", "四", "五", "六"];
   const y = d.getFullYear();
@@ -329,6 +338,20 @@ export function QuickEntryForm({
         // Ignore storage errors
       }
     }
+    if (!editTransactionId && typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const paramKind = params.get("kind");
+      const paramFrom = params.get("from");
+      const paramTo = params.get("to");
+      const paramDesc = params.get("desc");
+      if (paramKind === "TRANSFER") {
+        setKind("TRANSFER");
+        if (paramFrom) setFromAccountId(paramFrom);
+        if (paramTo) setToAccountId(paramTo);
+        if (paramDesc) setDescription(paramDesc);
+        prefilledTransferRef.current = true;
+      }
+    }
   }, [editTransactionId, initialAccounts, initialRates, applyTransactionData]);
 
   React.useEffect(() => {
@@ -378,23 +401,18 @@ export function QuickEntryForm({
         const paramKind = params?.get("kind");
         const paramFrom = params?.get("from");
         const paramTo = params?.get("to");
+        const paramDesc = params?.get("desc");
 
         if (paramKind === "TRANSFER") {
           setKind("TRANSFER");
           if (paramFrom) setFromAccountId(paramFrom);
           if (paramTo) setToAccountId(paramTo);
+          if (paramDesc) setDescription(paramDesc);
           prefilledTransferRef.current = true;
           return;
         }
 
-        const cashOrBank = list.find(
-          (a) =>
-            (a.type === "ASSET" && a.subtype !== "RECEIVABLE") ||
-            a.type === "LIABILITY"
-        );
         const exp = list.find((a) => a.type === "EXPENSE");
-        if (cashOrBank) setFromAccountId(cashOrBank.id);
-        if (exp) setToAccountId(exp.id);
         const defaultFeeExp =
           list.find((a) => a.type === "EXPENSE" && a.name.includes("手續費")) ??
           list.find((a) => a.type === "EXPENSE" && a.name === "其他") ??
@@ -814,7 +832,7 @@ export function QuickEntryForm({
               key={val}
               type="button"
               onClick={() => setKind(val)}
-              className={`rounded-lg border py-2 text-sm font-semibold transition-colors ${
+              className={`rounded-lg border py-2 text-sm font-semibold transition-all duration-75 active:scale-[0.97] active:bg-[var(--surface-subtle)] ${
                 active
                   ? val === "EXPENSE"
                     ? "border-[var(--status-alert)] text-[var(--status-alert)]"
@@ -836,16 +854,16 @@ export function QuickEntryForm({
         <button
           type="button"
           onClick={() => setActiveDock("date")}
-          className={`flex w-full items-center border-b py-2 text-left text-sm ${
+          className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
             activeDock === "date"
               ? "border-[var(--accent)]"
               : "border-[var(--border)]"
           }`}
         >
-          <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
             日
           </span>
-          <span className="tabular-nums text-base font-medium">
+          <span className="tabular-nums text-sm font-medium">
             {formatDateDisplay(selectedDate)}
           </span>
         </button>
@@ -861,16 +879,16 @@ export function QuickEntryForm({
           <button
             type="button"
             onClick={() => setActiveDock("amount")}
-            className="flex flex-1 items-center text-left"
+            className="flex flex-1 items-center text-left transition-colors active:bg-[var(--surface-subtle)]"
           >
-            <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+            <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
               金額
             </span>
             <div className="flex flex-1 items-baseline justify-between gap-2 pr-2">
-              <span className="tabular-nums text-base font-semibold">
-                {expr || "0"}
+              <span className="tabular-nums text-sm font-semibold">
+                $ {formatExprDisplay(expr)}
               </span>
-              <span className="text-sm text-[var(--text-secondary)]">
+              <span className="text-xs text-[var(--text-secondary)]">
                 {currency}
               </span>
             </div>
@@ -966,17 +984,17 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("from")}
-              className={`flex w-full items-center border-b py-2 text-left text-sm ${
+              className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
                 activeDock === "from"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
               }`}
             >
-              <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 由
               </span>
               <span
-                className={`text-base font-medium ${
+                className={`text-sm font-medium ${
                   fromAccountId ? "" : "text-[var(--text-secondary)]"
                 }`}
               >
@@ -986,15 +1004,15 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("to")}
-              className={`flex w-full items-center py-2 text-left text-sm ${
+              className={`flex w-full items-center py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
                 activeDock === "to" ? "text-[var(--accent)]" : ""
               }`}
             >
-              <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 至
               </span>
               <span
-                className={`text-base font-medium ${
+                className={`text-sm font-medium ${
                   toAccountId ? "" : "text-[var(--text-secondary)]"
                 }`}
               >
@@ -1020,17 +1038,17 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("category")}
-              className={`flex w-full items-center border-b py-2 text-left text-sm ${
+              className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
                 activeDock === "category"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
               }`}
             >
-              <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 類別
               </span>
               <span
-                className={`text-base font-medium ${
+                className={`text-sm font-medium ${
                   selectedCatId ? "" : "text-[var(--text-secondary)]"
                 }`}
               >
@@ -1044,17 +1062,17 @@ export function QuickEntryForm({
               onClick={() =>
                 setActiveDock(kind === "INCOME" ? "to" : "from")
               }
-              className={`flex w-full items-center border-b py-2 text-left text-sm ${
+              className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
                 activeDock === "from" || activeDock === "to"
                   ? "border-[var(--accent)]"
                   : "border-[var(--border)]"
               }`}
             >
-              <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
                 資產
               </span>
               <span
-                className={`text-base font-medium ${
+                className={`text-sm font-medium ${
                   selectedAssetId ? "" : "text-[var(--text-secondary)]"
                 }`}
               >
@@ -1066,7 +1084,7 @@ export function QuickEntryForm({
 
         {/* Content & Memo */}
         <div className="flex items-center border-b border-[var(--border)] py-2">
-          <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
             內容
           </span>
           <input
@@ -1075,12 +1093,12 @@ export function QuickEntryForm({
             value={description}
             onFocus={() => setActiveDock("none")}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full bg-transparent text-base font-medium outline-none placeholder:font-normal placeholder:text-[var(--text-secondary)]/50"
+            className="w-full bg-transparent text-sm font-medium outline-none placeholder:font-normal placeholder:text-[var(--text-secondary)]/50"
           />
         </div>
 
         <div className="flex items-center py-2">
-          <span className="w-16 shrink-0 text-sm text-[var(--text-secondary)]">
+          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
             備忘錄
           </span>
           <input
@@ -1089,7 +1107,7 @@ export function QuickEntryForm({
             value={memo}
             onFocus={() => setActiveDock("none")}
             onChange={(e) => setMemo(e.target.value)}
-            className="w-full bg-transparent text-base font-medium outline-none placeholder:font-normal placeholder:text-[var(--text-secondary)]/50"
+            className="w-full bg-transparent text-sm font-medium outline-none placeholder:font-normal placeholder:text-[var(--text-secondary)]/50"
           />
         </div>
       </div>
@@ -1097,7 +1115,7 @@ export function QuickEntryForm({
       {/* AR Split Option */}
       {kind === "EXPENSE" && (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
-          <label className="flex cursor-pointer items-center justify-between text-sm font-medium">
+          <label className="flex cursor-pointer items-center justify-between text-xs font-medium">
             <span>轉為應收應付拆帳</span>
             <input
               type="checkbox"
@@ -1403,9 +1421,9 @@ export function QuickEntryForm({
                     key={k}
                     type="button"
                     onClick={() => pressKey(k)}
-                    className={`flex h-11 items-center justify-center active:bg-[var(--surface-subtle)] ${
+                    className={`flex h-11 items-center justify-center transition-all duration-75 active:scale-95 active:bg-[var(--border)]/60 ${
                       k === "DONE"
-                        ? "bg-[var(--accent)] text-sm font-semibold text-[var(--accent-foreground)]"
+                        ? "bg-[var(--accent)] text-sm font-semibold text-[var(--accent-foreground)] active:opacity-80"
                         : ""
                     }`}
                   >
@@ -1531,7 +1549,7 @@ export function QuickEntryForm({
                                   setActiveDock(kind === "INCOME" ? "to" : "from");
                                 }
                               }}
-                              className={`flex h-12 flex-col items-center justify-center px-1 text-xs ${
+                              className={`flex h-12 flex-col items-center justify-center px-1 text-xs transition-colors active:bg-[var(--border)]/60 ${
                                 isSelected || isExpanded
                                   ? "font-semibold text-[var(--accent)]"
                                   : ""
@@ -1563,7 +1581,7 @@ export function QuickEntryForm({
                                     else setToAccountId(sub.id);
                                     setActiveDock(kind === "INCOME" ? "to" : "from");
                                   }}
-                                  className={`flex h-11 items-center justify-center px-1 text-xs ${
+                                  className={`flex h-11 items-center justify-center px-1 text-xs transition-colors active:bg-[var(--border)]/60 ${
                                     selectedCatId === sub.id
                                       ? "font-semibold text-[var(--accent)]"
                                       : ""
@@ -1603,7 +1621,7 @@ export function QuickEntryForm({
                             setActiveDock("none");
                           }
                         }}
-                        className={`flex h-12 items-center justify-center px-1.5 text-xs ${
+                        className={`flex h-12 items-center justify-center px-1.5 text-xs transition-colors active:bg-[var(--border)]/60 ${
                           currentId === acc.id
                             ? "font-semibold text-[var(--accent)]"
                             : ""
@@ -1635,7 +1653,7 @@ export function QuickEntryForm({
                                   onClick={() =>
                                     setExpandedSubtype(isExp ? null : subKey)
                                   }
-                                  className={`flex h-12 flex-col items-center justify-center px-1 text-xs ${
+                                  className={`flex h-12 flex-col items-center justify-center px-1 text-xs transition-colors active:bg-[var(--border)]/60 ${
                                     isExp ? "font-semibold text-[var(--accent)]" : ""
                                   }`}
                                 >
@@ -1675,7 +1693,7 @@ export function QuickEntryForm({
                                           setActiveDock("none");
                                         }
                                       }}
-                                      className={`flex h-11 items-center justify-center px-1.5 text-xs ${
+                                      className={`flex h-11 items-center justify-center px-1.5 text-xs transition-colors active:bg-[var(--border)]/60 ${
                                         currentId === acc.id
                                           ? "font-semibold text-[var(--accent)]"
                                           : acc.isArchived
