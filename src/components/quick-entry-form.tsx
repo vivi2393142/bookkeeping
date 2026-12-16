@@ -831,7 +831,12 @@ export function QuickEntryForm({
             <button
               key={val}
               type="button"
-              onClick={() => setKind(val)}
+              onClick={() => {
+                setKind(val);
+                if (Number(evaluateCalcExpression(expr)) > 0) {
+                  setActiveDock(val === "TRANSFER" ? "from" : "category");
+                }
+              }}
               className={`rounded-lg border py-2 text-sm font-semibold transition-all duration-75 active:scale-[0.97] active:bg-[var(--surface-subtle)] ${
                 active
                   ? val === "EXPENSE"
