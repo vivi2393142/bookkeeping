@@ -246,6 +246,7 @@ export function QuickEntryForm({
   const [message, setMessage] = React.useState<string | null>(null);
   const prefilledTransferRef = React.useRef(false);
   const copiedTxRef = React.useRef(false);
+  const replaceExprOnNextDigitRef = React.useRef(false);
   const hydratedTxRef = React.useRef(Boolean(initialTransaction));
   const touchStartX = React.useRef<number | null>(null);
   const touchStartY = React.useRef<number | null>(null);
@@ -350,7 +351,10 @@ export function QuickEntryForm({
                 setCalYear(now.getFullYear());
                 setCalMonth(now.getMonth());
               }
-              if (!editTransactionId) setActiveDock("amount");
+              if (!editTransactionId) {
+                replaceExprOnNextDigitRef.current = true;
+                setActiveDock("amount");
+              }
               break;
             }
           }
@@ -524,6 +528,17 @@ export function QuickEntryForm({
   function pressKey(key: string) {
     const isFee = activeDock === "fee";
     const setter = isFee ? setFeeAmount : setExpr;
+    if (!isFee && replaceExprOnNextDigitRef.current) {
+      replaceExprOnNextDigitRef.current = false;
+      const isControlOrOp =
+        key === "DEL" || key === "=" || key === "DONE" || /^[+\-×÷*/]$/.test(key);
+      if (!isControlOrOp) {
+        if (key === ".") setExpr("0.");
+        else if (key === "00" || key === "000") setExpr("0");
+        else setExpr(key);
+        return;
+      }
+    }
     if (key === "DEL") {
       setter((prev) => prev.slice(0, -1));
     } else if (key === "=") {
@@ -532,11 +547,11 @@ export function QuickEntryForm({
       setter((prev) => evaluateCalcExpression(prev));
       setActiveDock(kind === "TRANSFER" ? "from" : "category");
     } else {
-      const isOp = /^[+\-*/]$/.test(key);
+      const isOp = /^[+\-×÷*/]$/.test(key);
       setter((prev) => {
         if (isOp) {
           if (!prev) return "";
-          if (/[+\-*/]$/.test(prev)) return prev.slice(0, -1) + key;
+          if (/[+\-×÷*/]$/.test(prev)) return prev.slice(0, -1) + key;
           return prev + key;
         }
         return prev === "0" ? key : prev + key;
@@ -925,7 +940,10 @@ export function QuickEntryForm({
         >
           <button
             type="button"
-            onClick={() => setActiveDock("amount")}
+            onClick={() => {
+              replaceExprOnNextDigitRef.current = Boolean(expr);
+              setActiveDock("amount");
+            }}
             className="flex flex-1 items-center text-left transition-colors active:bg-[var(--surface-subtle)]"
           >
             <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
