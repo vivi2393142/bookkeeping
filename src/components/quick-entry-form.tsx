@@ -69,6 +69,18 @@ const SUBTYPE_LABELS: Record<string, string> = {
   OTHER: "其他",
 };
 
+const SUBTYPE_ORDER: Record<string, number> = {
+  CASH: 1,
+  RECEIVABLE: 2,
+  CREDIT_CARD: 3,
+  BANK: 4,
+  E_WALLET: 5,
+  INVESTMENT: 6,
+  TIME_DEPOSIT: 7,
+  LOAN: 8,
+  OTHER: 9,
+};
+
 function formatExprDisplay(raw: string): string {
   if (!raw) return "0";
   return raw.replace(/\d+(?:\.\d*)?/g, (numStr) => {
@@ -495,9 +507,13 @@ export function QuickEntryForm({
     }
   }, [numericAmount, currency, rates]);
 
-  const allAssetLiabAccounts = accounts.filter(
-    (a) => a.type === "ASSET" || a.type === "LIABILITY"
-  );
+  const allAssetLiabAccounts = accounts
+    .filter((a) => a.type === "ASSET" || a.type === "LIABILITY")
+    .sort((a, b) => {
+      const sa = SUBTYPE_ORDER[a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK")] ?? 99;
+      const sb = SUBTYPE_ORDER[b.subtype ?? (b.type === "LIABILITY" ? "CREDIT_CARD" : "BANK")] ?? 99;
+      return sa - sb;
+    });
   const assetLiabAccounts = allAssetLiabAccounts.filter((a) => !a.isArchived);
   const categoryType = kind === "INCOME" ? "INCOME" : "EXPENSE";
   const categoryAccounts = accounts.filter(
