@@ -118,7 +118,7 @@ export async function classifyTransactionCategory(
 請只回傳 JSON：{"category": "選中的科目字串", "confidence": 0.0到1.0的數字, "reasoning": "簡短理由"}`;
 
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
