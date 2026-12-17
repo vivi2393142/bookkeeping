@@ -1,9 +1,16 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { accounts, journalEntries, transactions } from "@/lib/db/schema";
+import {
+  accounts,
+  arRecords,
+  counterparties,
+  journalEntries,
+  transactions,
+} from "@/lib/db/schema";
 import { validateTransactionBalance } from "@/lib/ledger/balance";
 import { FX_RATE_SCALE } from "@/lib/ledger/money";
 
@@ -131,6 +138,48 @@ export async function PATCH(
                 : {}),
             })
             .where(eq(journalEntries.id, creditLeg.id));
+
+          // Ensure transfers into an ASSET:RECEIVABLE account have an OPEN AR record
+          const [debitAcc] = await tx
+            .select()
+            .from(accounts)
+            .where(eq(accounts.id, newDebitAcc))
+            .limit(1);
+          if (debitAcc?.subtype === "RECEIVABLE" && debitAcc.type === "ASSET") {
+            const existingAr = await tx
+              .select({ id: arRecords.id })
+              .from(arRecords)
+              .where(eq(arRecords.journalEntryId, debitLeg.id))
+              .limit(1);
+            if (!existingAr[0]) {
+              const txRow = await tx
+                .select({ description: transactions.description })
+                .from(transactions)
+                .where(eq(transactions.id, id))
+                .limit(1);
+              const rawDesc = d.description ?? txRow[0]?.description ?? "";
+              const cleaned = rawDesc.replace(/^[xX]\s*/, "").trim();
+              const cpName = cleaned.split(/\s+/)[0] || "一般應收款";
+              const existingCp = await tx
+                .select({ id: counterparties.id })
+                .from(counterparties)
+                .where(eq(counterparties.name, cpName))
+                .limit(1);
+              let cpId = existingCp[0]?.id;
+              if (!cpId) {
+                cpId = crypto.randomUUID();
+                await tx.insert(counterparties).values({ id: cpId, name: cpName });
+              }
+              await tx.insert(arRecords).values({
+                id: crypto.randomUUID(),
+                journalEntryId: debitLeg.id,
+                counterpartyId: cpId,
+                originalAmount: newAmt,
+                direction: "RECEIVABLE",
+                status: "OPEN",
+              });
+            }
+          }
         }
       }
     });

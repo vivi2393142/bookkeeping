@@ -370,7 +370,51 @@ export async function POST(req: Request) {
         }
       );
     } else {
-      // TRANSFER
+      // TRANSFER: automatically create OPEN AR/AP records if transferring to/from RECEIVABLE
+      const involvedAccounts = await db
+        .select()
+        .from(accounts)
+        .where(inArray(accounts.id, [d.toAccountId, d.fromAccountId]));
+      const toAcc = involvedAccounts.find((a) => a.id === d.toAccountId);
+      const fromAcc = involvedAccounts.find((a) => a.id === d.fromAccountId);
+
+      let toArAttachment: JournalLineInput["arAttachment"] | undefined;
+      let fromArAttachment: JournalLineInput["arAttachment"] | undefined;
+
+      const resolveCounterpartyFromDesc = async (fallback: string) => {
+        const cleaned = d.description.replace(/^[xX]\s*/, "").trim();
+        const cpName = cleaned.split(/\s+/)[0] || fallback;
+        const existingCp = await db
+          .select()
+          .from(counterparties)
+          .where(eq(counterparties.name, cpName))
+          .limit(1);
+        let cpId = existingCp[0]?.id;
+        if (!cpId) {
+          cpId = crypto.randomUUID();
+          await db.insert(counterparties).values({ id: cpId, name: cpName });
+        }
+        return cpId;
+      };
+
+      if (toAcc?.subtype === "RECEIVABLE" && toAcc.type === "ASSET") {
+        const cpId = await resolveCounterpartyFromDesc("一般應收款");
+        toArAttachment = {
+          counterpartyId: cpId,
+          originalAmount: baseTwd,
+          direction: "RECEIVABLE",
+          status: "OPEN",
+        };
+      } else if (fromAcc?.subtype === "RECEIVABLE" && fromAcc.type === "LIABILITY") {
+        const cpId = await resolveCounterpartyFromDesc("一般應付款");
+        fromArAttachment = {
+          counterpartyId: cpId,
+          originalAmount: baseTwd,
+          direction: "PAYABLE",
+          status: "OPEN",
+        };
+      }
+
       entries.push(
         {
           accountId: d.toAccountId,
@@ -378,6 +422,7 @@ export async function POST(req: Request) {
           currency,
           exchangeRateScaled: rateScaled,
           baseAmountMinor: baseTwd,
+          ...(toArAttachment ? { arAttachment: toArAttachment } : {}),
         },
         {
           accountId: d.fromAccountId,
@@ -385,6 +430,7 @@ export async function POST(req: Request) {
           currency,
           exchangeRateScaled: rateScaled,
           baseAmountMinor: -baseTwd,
+          ...(fromArAttachment ? { arAttachment: fromArAttachment } : {}),
         }
       );
     }

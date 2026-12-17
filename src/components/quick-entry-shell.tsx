@@ -10,6 +10,13 @@ import { QuickEntryForm } from "@/components/quick-entry-form";
 export function QuickEntryShell() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? undefined;
+  const copyFrom = searchParams.get("copyFrom") ?? undefined;
+  const dateMode = searchParams.get("dateMode") ?? undefined;
+  const formKey = id
+    ? `edit:${id}`
+    : copyFrom
+      ? `copy:${copyFrom}:${dateMode ?? "now"}`
+      : "new";
 
   return (
     <AppShell
@@ -27,7 +34,7 @@ export function QuickEntryShell() {
         </Link>
       }
     >
-      <QuickEntryForm {...(id ? { editTransactionId: id } : {})} />
+      <QuickEntryForm key={formKey} {...(id ? { editTransactionId: id } : {})} />
     </AppShell>
   );
 }
