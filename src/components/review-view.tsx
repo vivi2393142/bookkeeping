@@ -2,16 +2,41 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronLeft, ChevronUp, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronUp, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 
 interface AccountOption {
   id: string;
   name: string;
   type: string;
+  subtype?: string | null;
   parentId?: string | null;
   isArchived?: boolean;
 }
+
+const SUBTYPE_LABELS: Record<string, string> = {
+  CASH: "現金",
+  RECEIVABLE: "應收代墊款",
+  CREDIT_CARD: "信用卡",
+  BANK: "銀行帳戶",
+  E_WALLET: "電子貨幣",
+  INVESTMENT: "投資帳戶",
+  TIME_DEPOSIT: "定期存款",
+  LOAN: "貸款",
+  OTHER: "其他",
+};
+
+const SUBTYPE_ORDER: Record<string, number> = {
+  CASH: 1,
+  RECEIVABLE: 2,
+  CREDIT_CARD: 3,
+  BANK: 4,
+  E_WALLET: 5,
+  INVESTMENT: 6,
+  TIME_DEPOSIT: 7,
+  LOAN: 8,
+  OTHER: 9,
+};
 
 function formatLocalTimestamp(iso: string): string {
   const d = new Date(iso);
@@ -102,11 +127,35 @@ export function ReviewView({
   const expenseAccounts = accounts.filter(
     (a) => a.type === "EXPENSE" && !a.isArchived
   );
-  const paymentAccounts = accounts.filter(
-    (a) =>
-      (a.type === "ASSET" || a.type === "LIABILITY") &&
-      !a.isArchived
-  );
+  const expenseGroups = React.useMemo(() => {
+    const parents = expenseAccounts.filter((a) => !a.parentId);
+    return parents.map((p) => ({
+      parent: p,
+      children: expenseAccounts.filter((c) => c.parentId === p.id),
+    }));
+  }, [expenseAccounts]);
+
+  const paymentAccounts = accounts
+    .filter(
+      (a) =>
+        (a.type === "ASSET" || a.type === "LIABILITY") &&
+        !a.isArchived
+    )
+    .sort((a, b) => {
+      const sa = SUBTYPE_ORDER[a.subtype ?? (a.type === "LIABILITY" ? "CREDIT_CARD" : "BANK")] ?? 99;
+      const sb = SUBTYPE_ORDER[b.subtype ?? (b.type === "LIABILITY" ? "CREDIT_CARD" : "BANK")] ?? 99;
+      return sa - sb;
+    });
+  const paymentGroups = React.useMemo(() => {
+    const map = new Map<string, AccountOption[]>();
+    for (const acc of paymentAccounts) {
+      const k = acc.subtype ?? (acc.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
+      const list = map.get(k) ?? [];
+      list.push(acc);
+      map.set(k, list);
+    }
+    return Array.from(map.entries());
+  }, [paymentAccounts]);
 
   async function approve(item: ReviewItemDTO) {
     const edit = edits[item.id];
@@ -223,19 +272,36 @@ export function ReviewView({
                 {/* 1. Header: Editable Description + Amount + Local Time */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <input
-                      type="text"
-                      value={edit.description}
-                      onChange={(e) =>
-                        setEdits({
-                          ...edits,
-                          [item.id]: { ...edit, description: e.target.value },
-                        })
-                      }
-                      placeholder="輸入說明或商家名稱..."
-                      className="w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold text-[var(--text-primary)] placeholder:font-normal placeholder:text-[var(--text-secondary)]/50 focus:border-[var(--border)] focus:bg-[var(--surface-subtle)] focus:outline-none"
-                    />
-                    <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <div className="relative flex items-center">
+                      <input
+                        type="text"
+                        value={edit.description}
+                        onChange={(e) =>
+                          setEdits({
+                            ...edits,
+                            [item.id]: { ...edit, description: e.target.value },
+                          })
+                        }
+                        placeholder="輸入說明或商家名稱..."
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] py-1.5 pl-2.5 pr-7 text-sm font-medium text-[var(--text-primary)] placeholder:font-normal placeholder:text-[var(--text-secondary)]/50 focus:border-[var(--accent)] focus:outline-none"
+                      />
+                      {edit.description && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEdits({
+                              ...edits,
+                              [item.id]: { ...edit, description: "" },
+                            })
+                          }
+                          aria-label="清除說明"
+                          className="absolute right-1.5 rounded p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                       <span className="tabular-nums">
                         {formatLocalTimestamp(item.postedAt)}
                       </span>
@@ -271,7 +337,7 @@ export function ReviewView({
                   </p>
                 )}
 
-                {/* 2. Category & Account Selectors (Full list) */}
+                {/* 2. Category & Account Selectors (Grouped 2-level fixed order) */}
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     aria-label="選擇類別"
@@ -284,14 +350,22 @@ export function ReviewView({
                     }
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs font-medium text-[var(--text-primary)]"
                   >
-                    {expenseAccounts.map((a) => {
-                      const p = a.parentId ? accountNameMap.get(a.parentId) : null;
-                      return (
-                        <option key={a.id} value={a.id}>
-                          {p ? `${p} / ${a.name}` : a.name}
+                    {expenseGroups.map(({ parent, children }) =>
+                      children.length > 0 ? (
+                        <optgroup key={parent.id} label={parent.name}>
+                          <option value={parent.id}>{parent.name}（主類）</option>
+                          {children.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {parent.name} / {c.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : (
+                        <option key={parent.id} value={parent.id}>
+                          {parent.name}
                         </option>
-                      );
-                    })}
+                      )
+                    )}
                   </select>
 
                   <select
@@ -305,10 +379,17 @@ export function ReviewView({
                     }
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs font-medium text-[var(--text-primary)]"
                   >
-                    {paymentAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
+                    {paymentGroups.map(([subKey, list]) => (
+                      <optgroup
+                        key={subKey}
+                        label={SUBTYPE_LABELS[subKey] ?? subKey}
+                      >
+                        {list.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>
