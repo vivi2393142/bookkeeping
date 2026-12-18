@@ -68,6 +68,18 @@ const SUBTYPE_LABELS: Record<string, string> = {
   OTHER: "其他",
 };
 
+const SUBTYPE_ORDER: Record<string, number> = {
+  CASH: 1,
+  RECEIVABLE: 2,
+  CREDIT_CARD: 3,
+  BANK: 4,
+  E_WALLET: 5,
+  INVESTMENT: 6,
+  TIME_DEPOSIT: 7,
+  LOAN: 8,
+  OTHER: 9,
+};
+
 const SUBTYPE_OPTIONS = [
   { value: "CASH", label: "現金", type: "ASSET" },
   { value: "CREDIT_CARD", label: "信用卡", type: "LIABILITY" },
@@ -90,11 +102,10 @@ export function AccountsManager({
   const allInit = (initialAccounts ?? []).filter(
     (a) => a.type === "ASSET" || a.type === "LIABILITY"
   );
-  const [accounts, setAccounts] = React.useState<AccountRow[]>(() =>
-    allInit.filter((a) => !a.isArchived)
-  );
-  const [archivedAccounts, setArchivedAccounts] = React.useState<AccountRow[]>(
-    () => allInit.filter((a) => a.isArchived)
+  const [allAccounts, setAllAccounts] = React.useState<AccountRow[]>(allInit);
+  const accounts = React.useMemo(
+    () => allAccounts.filter((a) => !a.isArchived),
+    [allAccounts]
   );
   const [editMode, setEditMode] = React.useState(false);
   const [fromQuick, setFromQuick] = React.useState(false);
@@ -103,10 +114,11 @@ export function AccountsManager({
   );
   const [hideAmounts, toggleHideAmounts] = usePrivacyMask();
   const [draggedId, setDraggedId] = React.useState<string | null>(null);
-  const accountsRef = React.useRef<AccountRow[]>(accounts);
+  const accountsRef = React.useRef<AccountRow[]>(allAccounts);
+  const pendingToggleOpsRef = React.useRef(0);
   React.useEffect(() => {
-    accountsRef.current = accounts;
-  }, [accounts]);
+    accountsRef.current = allAccounts;
+  }, [allAccounts]);
   const hasHydrated = React.useRef(Boolean(initialAccounts));
   const [message, setMessage] = React.useState<string | null>(null);
 
@@ -147,19 +159,20 @@ export function AccountsManager({
   }
 
   const load = React.useCallback(async () => {
-    const cached = readClientCache<AccountRow[]>("accounts");
-    if (cached) {
-      setAccounts(cached.filter((a) => !a.isArchived));
-      setArchivedAccounts(cached.filter((a) => a.isArchived));
-      setHasLoaded(true);
+    if (pendingToggleOpsRef.current === 0) {
+      const cached = readClientCache<AccountRow[]>("accounts");
+      if (cached) {
+        setAllAccounts(cached);
+        setHasLoaded(true);
+      }
     }
-    const res = await fetch("/api/v1/accounts");
+    const res = await fetch("/api/v1/accounts", { cache: "no-store" });
     const data = await res.json();
+    if (pendingToggleOpsRef.current > 0) return;
     const allAssetLiab = ((data.accounts ?? []) as AccountRow[]).filter(
       (a) => a.type === "ASSET" || a.type === "LIABILITY"
     );
-    setAccounts(allAssetLiab.filter((a) => !a.isArchived));
-    setArchivedAccounts(allAssetLiab.filter((a) => a.isArchived));
+    setAllAccounts(allAssetLiab);
     setHasLoaded(true);
     writeClientCache("accounts", allAssetLiab);
   }, []);
@@ -174,8 +187,7 @@ export function AccountsManager({
     }
     const cached = readClientCache<AccountRow[]>("accounts");
     if (cached) {
-      setAccounts(cached.filter((a) => !a.isArchived));
-      setArchivedAccounts(cached.filter((a) => a.isArchived));
+      setAllAccounts(cached);
       setHasLoaded(true);
     }
   }, []);
@@ -202,8 +214,7 @@ export function AccountsManager({
 
   let totalAssets = 0;
   let totalLiabilities = 0;
-  const allAssetLiabForTotals = [...accounts, ...archivedAccounts];
-  for (const a of allAssetLiabForTotals) {
+  for (const a of allAccounts) {
     if (!a.includeInTotal) continue;
     const bal = Number(a.balanceTwd);
     if (a.type === "ASSET") totalAssets += bal;
@@ -211,13 +222,16 @@ export function AccountsManager({
   }
 
   const grouped = new Map<string, AccountRow[]>();
-  for (const row of allAssetLiabForTotals) {
+  for (const row of allAccounts) {
     const key =
       row.subtype ?? (row.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
     const list = grouped.get(key) ?? [];
     list.push(row);
     grouped.set(key, list);
   }
+  const orderedGroups = Array.from(grouped.entries()).sort(
+    ([a], [b]) => (SUBTYPE_ORDER[a] ?? 99) - (SUBTYPE_ORDER[b] ?? 99)
+  );
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -328,42 +342,50 @@ export function AccountsManager({
 
   async function toggleVisibility(acc: AccountRow) {
     const nextArchived = !acc.isArchived;
-    const prevAccounts = accounts;
-    const prevArchived = archivedAccounts;
+    pendingToggleOpsRef.current += 1;
 
-    const updatedAcc: AccountRow = { ...acc, isArchived: nextArchived };
-    const nextAccounts = nextArchived
-      ? accounts.filter((a) => a.id !== acc.id)
-      : [...accounts, updatedAcc];
-    const nextArchivedList = nextArchived
-      ? [...archivedAccounts, updatedAcc]
-      : archivedAccounts.filter((a) => a.id !== acc.id);
-
-    setAccounts(nextAccounts);
-    setArchivedAccounts(nextArchivedList);
-    writeClientCache("accounts", [...nextAccounts, ...nextArchivedList]);
+    setAllAccounts((prev) => {
+      const next = prev.map((a) =>
+        a.id === acc.id ? { ...a, isArchived: nextArchived } : a
+      );
+      writeClientCache("accounts", next);
+      return next;
+    });
     try {
       window.localStorage.removeItem("moneylog_swr_v1:all_accounts");
     } catch {}
 
-    const res = await fetch(`/api/v1/accounts/${acc.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isArchived: nextArchived }),
-    });
-    if (!res.ok) {
-      setAccounts(prevAccounts);
-      setArchivedAccounts(prevArchived);
-      writeClientCache("accounts", [...prevAccounts, ...prevArchived]);
-      const data = await res.json().catch(() => ({}));
-      setMessage((data as { error?: string }).error ?? "無法切換顯示狀態");
-      return;
+    try {
+      const res = await fetch(`/api/v1/accounts/${acc.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isArchived: nextArchived }),
+      });
+      if (!res.ok) {
+        setAllAccounts((prev) => {
+          const reverted = prev.map((a) =>
+            a.id === acc.id ? { ...a, isArchived: acc.isArchived } : a
+          );
+          writeClientCache("accounts", reverted);
+          return reverted;
+        });
+        const data = await res.json().catch(() => ({}));
+        setMessage((data as { error?: string }).error ?? "無法切換顯示狀態");
+      }
+    } finally {
+      pendingToggleOpsRef.current = Math.max(0, pendingToggleOpsRef.current - 1);
+      if (pendingToggleOpsRef.current === 0) {
+        void load();
+      }
     }
-    void load();
   }
 
   async function persistOrder(nextList: AccountRow[]) {
-    setAccounts(nextList);
+    setAllAccounts(nextList);
+    writeClientCache("accounts", nextList);
+    try {
+      window.localStorage.removeItem("moneylog_swr_v1:all_accounts");
+    } catch {}
     await fetch("/api/v1/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -373,13 +395,14 @@ export function AccountsManager({
 
   function swapAccountsLive(sourceId: string, targetId: string) {
     if (sourceId === targetId) return;
-    setAccounts((prev) => {
+    setAllAccounts((prev) => {
       const fromIdx = prev.findIndex((a) => a.id === sourceId);
       const toIdx = prev.findIndex((a) => a.id === targetId);
       if (fromIdx === -1 || toIdx === -1) return prev;
       const next = [...prev];
       const [moved] = next.splice(fromIdx, 1);
       next.splice(toIdx, 0, moved!);
+      accountsRef.current = next;
       return next;
     });
   }
@@ -492,7 +515,7 @@ export function AccountsManager({
           </div>
         )}
 
-        {Array.from(grouped.entries()).map(([subtype, list]) => {
+        {orderedGroups.map(([subtype, list]) => {
             const isCardGroup = subtype === "CREDIT_CARD";
             const isLiabGroup =
               list[0]?.type === "LIABILITY" ||
