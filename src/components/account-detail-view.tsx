@@ -560,20 +560,20 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">提款</p>
-            <p className="tabular-nums mt-0.5 text-xs font-semibold text-[var(--status-alert)]">
+            <p className="text-xs text-[var(--text-secondary)]">提款</p>
+            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-alert)]">
               {withdraw.toLocaleString()}
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">合計</p>
-            <p className="tabular-nums mt-0.5 text-xs font-semibold">
+            <p className="text-xs text-[var(--text-secondary)]">合計</p>
+            <p className="tabular-nums mt-0.5 text-xs">
               {netPeriod.toLocaleString()}
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">結餘</p>
-            <p className="tabular-nums mt-0.5 text-xs font-semibold">
+            <p className="text-xs text-[var(--text-secondary)]">結餘</p>
+            <p className="tabular-nums mt-0.5 text-xs">
               {currentBalance.toLocaleString()}
             </p>
           </div>
@@ -642,7 +642,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                         className="flex w-full items-center justify-between px-3 py-1.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
                       >
                         <div className="min-w-0 pr-3">
-                          <p className="truncate text-[13px] font-medium leading-snug">
+                          <p className="truncate text-xs leading-snug">
                             {tx.description}
                           </p>
                           <p className="truncate text-[11px] leading-snug text-[var(--text-secondary)]">
@@ -651,7 +651,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                           </p>
                         </div>
                         <span
-                          className={`tabular-nums shrink-0 text-xs font-semibold ${
+                          className={`tabular-nums shrink-0 text-xs ${
                             delta > 0
                               ? "text-[var(--status-success)]"
                               : delta < 0

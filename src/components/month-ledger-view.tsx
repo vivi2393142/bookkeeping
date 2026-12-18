@@ -559,8 +559,8 @@ export function MonthLedgerView({
 
         <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-center">
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">收入</p>
-            <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-success)]">
+            <p className="text-xs text-[var(--text-secondary)]">收入</p>
+            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-success)]">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -569,8 +569,8 @@ export function MonthLedgerView({
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">支出</p>
-            <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-alert)]">
+            <p className="text-xs text-[var(--text-secondary)]">支出</p>
+            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-alert)]">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -579,8 +579,8 @@ export function MonthLedgerView({
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">合計</p>
-            <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
+            <p className="text-xs text-[var(--text-secondary)]">合計</p>
+            <p className="tabular-nums mt-0.5 text-xs text-[var(--text-primary)]">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -682,7 +682,7 @@ export function MonthLedgerView({
                           className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors hover:bg-[var(--surface-subtle)]"
                         >
                           <div className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px] font-medium leading-snug">
+                            <span className="block truncate text-xs leading-snug">
                               {tx.description}
                             </span>
                             <p className="truncate text-[11px] leading-snug text-[var(--text-secondary)]">
@@ -694,7 +694,7 @@ export function MonthLedgerView({
                           </div>
 
                           <span
-                            className={`tabular-nums shrink-0 text-xs font-semibold ${
+                            className={`tabular-nums shrink-0 text-xs ${
                               hasIncome
                                 ? "text-[var(--status-success)]"
                                 : hasExpense && expenseTotal > 0
