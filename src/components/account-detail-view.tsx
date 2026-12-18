@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
+import { BarChart3, ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { readClientCache, writeClientCache } from "@/lib/client-cache";
 
@@ -42,6 +42,21 @@ interface AccountRow {
     autoDebitAccountId: string | null;
     autoDebitEnabled: boolean;
   } | null;
+}
+
+interface AccountStatsPayload {
+  month: string;
+  series: Array<{ monthKey: string; label: string; balance: number }>;
+  expenses: { total: number; items: Array<{ accountId: string; name: string; amount: number; percent: number }> };
+  incomes: { total: number; items: Array<{ accountId: string; name: string; amount: number; percent: number }> };
+  transfersOut: { total: number; items: Array<{ accountId: string; name: string; amount: number; percent: number }> };
+  transfersIn: { total: number; items: Array<{ accountId: string; name: string; amount: number; percent: number }> };
+}
+
+function shiftMonthKey(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  const d = new Date(Date.UTC(y!, m! - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 function getCycleRange(
@@ -123,6 +138,34 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
   const [items, setItems] = React.useState<TxRow[]>(() => {
     return readClientCache<TxRow[]>(`account_tx:${accountId}:0`) ?? [];
   });
+
+  // Per-account stats state
+  const [showStats, setShowStats] = React.useState(false);
+  const [statsMonth, setStatsMonth] = React.useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [statsData, setStatsData] = React.useState<AccountStatsPayload | null>(
+    () => readClientCache<AccountStatsPayload>(`account_stats:${accountId}:${statsMonth}`)
+  );
+
+  React.useEffect(() => {
+    if (!showStats) return;
+    const cacheKey = `account_stats:${accountId}:${statsMonth}`;
+    const cached = readClientCache<AccountStatsPayload>(cacheKey);
+    if (cached) setStatsData(cached);
+    fetch(
+      `/api/v1/accounts/${encodeURIComponent(accountId)}/stats?month=${encodeURIComponent(statsMonth)}`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: AccountStatsPayload | null) => {
+        if (d) {
+          setStatsData(d);
+          writeClientCache(cacheKey, d);
+        }
+      })
+      .catch(() => {});
+  }, [showStats, accountId, statsMonth]);
 
   // Edit modal
   const [showEdit, setShowEdit] = React.useState(false);
@@ -252,27 +295,238 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
     <AppShell
       title={account?.name ?? "帳戶明細"}
       headerLeft={
-        <Link
-          href="/accounts"
-          className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-        >
-          <ChevronLeft className="h-5 w-5" />
-          資產
-        </Link>
-      }
-      headerRight={
-        account ? (
+        showStats ? (
           <button
             type="button"
-            onClick={openEdit}
-            aria-label="編輯帳戶設定"
-            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            onClick={() => setShowStats(false)}
+            className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <Pencil className="h-4.5 w-4.5" />
+            <ChevronLeft className="h-5 w-5" />
+            {account?.name ?? "明細"}
           </button>
+        ) : (
+          <Link
+            href="/accounts"
+            className="-ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronLeft className="h-5 w-5" />
+            資產
+          </Link>
+        )
+      }
+      headerRight={
+        account && !showStats ? (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowStats(true)}
+              aria-label="資產統計"
+              className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <BarChart3 className="h-4.5 w-4.5" />
+            </button>
+            <button
+              type="button"
+              onClick={openEdit}
+              aria-label="編輯帳戶設定"
+              className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <Pencil className="h-4.5 w-4.5" />
+            </button>
+          </div>
         ) : undefined
       }
     >
+      {showStats ? (
+        <div className="flex flex-col gap-3">
+          {/* Stats Month Selector */}
+          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => setStatsMonth((m) => shiftMonthKey(m, -1))}
+              className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              aria-label="上個月"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="tabular-nums text-sm font-semibold">
+              {statsMonth.slice(0, 4)} 年 {Number(statsMonth.slice(5, 7))} 月
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatsMonth((m) => shiftMonthKey(m, 1))}
+              className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              aria-label="下個月"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 6-Month Balance Line Chart */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+            {statsData?.series && statsData.series.length > 0 ? (
+              (() => {
+                const pts = statsData.series;
+                const vals = pts.map((p) => p.balance);
+                const minV = Math.min(...vals);
+                const maxV = Math.max(...vals);
+                const span = maxV - minV || 1;
+                const w = 320;
+                const h = 130;
+                const padX = 28;
+                const padTop = 26;
+                const padBottom = 26;
+                const coords = pts.map((p, idx) => {
+                  const x =
+                    pts.length === 1
+                      ? w / 2
+                      : padX + (idx / (pts.length - 1)) * (w - padX * 2);
+                  const y =
+                    padTop +
+                    ((maxV - p.balance) / span) * (h - padTop - padBottom);
+                  return { ...p, x, y };
+                });
+                const polylinePoints = coords
+                  .map((c) => `${c.x},${c.y}`)
+                  .join(" ");
+
+                return (
+                  <svg
+                    viewBox={`0 0 ${w} ${h}`}
+                    className="h-36 w-full overflow-visible"
+                    role="img"
+                    aria-label="餘額趨勢折線圖"
+                  >
+                    <polyline
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth="2.2"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      points={polylinePoints}
+                    />
+                    {coords.map((c) => {
+                      const isCurrent = c.monthKey === statsMonth;
+                      return (
+                        <g key={c.monthKey}>
+                          <text
+                            x={c.x}
+                            y={c.y - 9}
+                            textAnchor="middle"
+                            fontSize="9"
+                            fill="var(--text-primary)"
+                            className="tabular-nums"
+                          >
+                            {c.balance.toLocaleString()}
+                          </text>
+                          <circle
+                            cx={c.x}
+                            cy={c.y}
+                            r={isCurrent ? 4.5 : 3.2}
+                            fill={isCurrent ? "#ffffff" : "var(--accent)"}
+                            stroke="var(--accent)"
+                            strokeWidth={isCurrent ? 2.5 : 0}
+                          />
+                          <text
+                            x={c.x}
+                            y={h - 6}
+                            textAnchor="middle"
+                            fontSize="10"
+                            fontWeight={isCurrent ? "600" : "400"}
+                            fill={
+                              isCurrent
+                                ? "var(--accent)"
+                                : "var(--text-secondary)"
+                            }
+                          >
+                            {c.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                );
+              })()
+            ) : (
+              <div className="h-36 animate-pulse rounded-lg bg-[var(--surface-subtle)]" />
+            )}
+          </div>
+
+          {/* Breakdown Sections */}
+          {[
+            {
+              title: "支出",
+              data: statsData?.expenses,
+              amountClass: "text-[var(--status-alert)]",
+              badgeClass: "bg-[var(--status-alert)]/15 text-[var(--status-alert)]",
+            },
+            {
+              title: "收入",
+              data: statsData?.incomes,
+              amountClass: "text-[var(--status-success)]",
+              badgeClass: "bg-[var(--status-success)]/15 text-[var(--status-success)]",
+            },
+            {
+              title: "轉帳到",
+              data: statsData?.transfersOut,
+              amountClass: "text-[var(--status-alert)]",
+              badgeClass: "bg-[var(--accent)]/15 text-[var(--accent)]",
+            },
+            {
+              title: "轉入自",
+              data: statsData?.transfersIn,
+              amountClass: "text-[var(--status-success)]",
+              badgeClass: "bg-[var(--status-success)]/15 text-[var(--status-success)]",
+            },
+          ]
+            .filter((sec) => sec.data && sec.data.items.length > 0)
+            .map((sec) => (
+              <section
+                key={sec.title}
+                className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5 text-xs font-medium">
+                  <span className="text-[var(--text-secondary)]">
+                    {sec.title}
+                  </span>
+                  <span className={`tabular-nums font-semibold ${sec.amountClass}`}>
+                    $ {sec.data!.total.toLocaleString()}
+                  </span>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {sec.data!.items.map((row) => (
+                    <div
+                      key={row.accountId}
+                      className="flex items-center justify-between px-3.5 py-2 text-sm"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5 pr-2">
+                        <span
+                          className={`tabular-nums shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${sec.badgeClass}`}
+                        >
+                          {row.percent}%
+                        </span>
+                        <span className="truncate">{row.name}</span>
+                      </div>
+                      <span className={`tabular-nums shrink-0 text-xs font-semibold ${sec.amountClass}`}>
+                        $ {row.amount.toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+
+          {statsData &&
+            statsData.expenses.items.length === 0 &&
+            statsData.incomes.items.length === 0 &&
+            statsData.transfersOut.items.length === 0 &&
+            statsData.transfersIn.items.length === 0 && (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-secondary)]">
+                本月尚無收支或轉帳紀錄
+              </div>
+            )}
+        </div>
+      ) : (
       <div className="flex flex-col gap-3">
         {/* Period selector */}
         <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
@@ -416,6 +670,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
           })
         )}
       </div>
+      )}
 
       {showEdit && account && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
