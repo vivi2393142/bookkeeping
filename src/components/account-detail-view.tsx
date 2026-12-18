@@ -485,11 +485,11 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                 key={sec.title}
                 className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
               >
-                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5 text-xs font-medium">
+                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs">
                   <span className="text-[var(--text-secondary)]">
                     {sec.title}
                   </span>
-                  <span className={`tabular-nums font-semibold ${sec.amountClass}`}>
+                  <span className={`tabular-nums ${sec.amountClass}`}>
                     $ {sec.data!.total.toLocaleString()}
                   </span>
                 </div>
@@ -497,17 +497,17 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                   {sec.data!.items.map((row) => (
                     <div
                       key={row.accountId}
-                      className="flex items-center justify-between px-3.5 py-2 text-sm"
+                      className="flex items-center justify-between px-3 py-2 text-xs"
                     >
                       <div className="flex min-w-0 items-center gap-2.5 pr-2">
                         <span
-                          className={`tabular-nums shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${sec.badgeClass}`}
+                          className={`tabular-nums shrink-0 rounded px-1.5 py-0.5 text-[11px] ${sec.badgeClass}`}
                         >
                           {row.percent}%
                         </span>
                         <span className="truncate">{row.name}</span>
                       </div>
-                      <span className={`tabular-nums shrink-0 text-xs font-semibold ${sec.amountClass}`}>
+                      <span className={`tabular-nums shrink-0 text-xs ${sec.amountClass}`}>
                         $ {row.amount.toLocaleString()}
                       </span>
                     </div>

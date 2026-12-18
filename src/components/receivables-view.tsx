@@ -272,12 +272,12 @@ export function ReceivablesView({
               key={group.counterpartyId}
               className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
             >
-              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2">
-                <span className="text-sm font-semibold">
+              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5">
+                <span className="text-xs">
                   {group.counterpartyName}
                 </span>
                 <span
-                  className={`tabular-nums text-xs font-semibold ${
+                  className={`tabular-nums text-xs ${
                     tab === "PAYABLE"
                       ? "text-[var(--status-alert)]"
                       : "text-[var(--status-warning)]"
@@ -292,7 +292,7 @@ export function ReceivablesView({
                 {group.items.map((item) => (
                   <label
                     key={item.arRecordId}
-                    className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 text-sm"
+                    className="flex cursor-pointer items-center justify-between px-3 py-2 text-xs"
                   >
                     <div className="flex items-center gap-2.5">
                       <input
@@ -302,13 +302,13 @@ export function ReceivablesView({
                         className="h-4 w-4 accent-[var(--accent)]"
                       />
                       <div>
-                        <p className="font-medium">{item.description}</p>
-                        <p className="tabular-nums text-xs text-[var(--text-secondary)]">
+                        <p>{item.description}</p>
+                        <p className="tabular-nums text-[11px] text-[var(--text-secondary)]">
                           {item.postedAt.slice(0, 10)}
                         </p>
                       </div>
                     </div>
-                    <span className="tabular-nums font-medium">
+                    <span className="tabular-nums">
                       {item.originalAmount.toLocaleString()}
                     </span>
                   </label>

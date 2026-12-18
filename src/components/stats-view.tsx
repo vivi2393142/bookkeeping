@@ -210,7 +210,7 @@ export function StatsView({
           <button
             type="button"
             onClick={() => setTxType("INCOME")}
-            className={`relative py-2.5 text-xs font-semibold ${
+            className={`relative py-2 text-xs ${
               txType === "INCOME"
                 ? "text-[var(--status-success)]"
                 : "text-[var(--text-secondary)]"
@@ -224,7 +224,7 @@ export function StatsView({
           <button
             type="button"
             onClick={() => setTxType("EXPENSE")}
-            className={`relative py-2.5 text-xs font-semibold ${
+            className={`relative py-2 text-xs ${
               txType === "EXPENSE"
                 ? "text-[var(--status-alert)]"
                 : "text-[var(--text-secondary)]"
@@ -286,7 +286,7 @@ export function StatsView({
                   x="80"
                   y="96"
                   textAnchor="middle"
-                  className="tabular-nums fill-[var(--text-primary)] text-xs font-semibold"
+                  className="tabular-nums fill-[var(--text-primary)] text-xs"
                 >
                   $ {totalTarget.toLocaleString()}
                 </text>
@@ -303,16 +303,16 @@ export function StatsView({
                       <button
                         type="button"
                         onClick={() => setExpandedId(isExp ? null : cat.id)}
-                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-sm hover:bg-[var(--surface-subtle)]"
+                        className="flex w-full items-center justify-between px-3 py-2 text-xs hover:bg-[var(--surface-subtle)]"
                       >
                         <div className="flex items-center gap-2.5">
                           <span
-                            className="tabular-nums inline-block w-11 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold text-white"
+                            className="tabular-nums inline-block w-11 rounded px-1.5 py-0.5 text-center text-[11px] text-white"
                             style={{ backgroundColor: color }}
                           >
                             {cat.percent.toFixed(0)}%
                           </span>
-                          <span className="font-medium">{cat.name}</span>
+                          <span>{cat.name}</span>
                           {cat.children.length > 0 &&
                             (isExp ? (
                               <ChevronUp className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
@@ -320,7 +320,7 @@ export function StatsView({
                               <ChevronDown className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                             ))}
                         </div>
-                        <span className="tabular-nums font-semibold">
+                        <span className="tabular-nums">
                           $ {cat.amount.toLocaleString()}
                         </span>
                       </button>
