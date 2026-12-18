@@ -497,6 +497,28 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
             <div className="flex gap-2">
               <button
                 type="button"
+                onClick={async () => {
+                  const res = await fetch(`/api/v1/accounts/${account.id}`, {
+                    method: "DELETE",
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) {
+                    window.alert((data as { error?: string }).error ?? "無法刪除帳戶");
+                    return;
+                  }
+                  try {
+                    window.localStorage.removeItem("moneylog_swr_v1:accounts");
+                    window.localStorage.removeItem("moneylog_swr_v1:all_accounts");
+                  } catch {}
+                  setShowEdit(false);
+                  router.push("/accounts");
+                }}
+                className="rounded-xl border border-[var(--border)] px-3.5 py-2.5 text-sm font-medium text-[var(--status-alert)]"
+              >
+                刪除
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowEdit(false)}
                 className="flex-1 rounded-xl border border-[var(--border)] py-2.5 text-sm font-medium"
               >
