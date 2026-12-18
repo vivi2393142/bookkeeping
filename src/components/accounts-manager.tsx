@@ -327,12 +327,39 @@ export function AccountsManager({
   }
 
   async function toggleVisibility(acc: AccountRow) {
-    await fetch(`/api/v1/accounts/${acc.id}`, {
+    const nextArchived = !acc.isArchived;
+    const prevAccounts = accounts;
+    const prevArchived = archivedAccounts;
+
+    const updatedAcc: AccountRow = { ...acc, isArchived: nextArchived };
+    const nextAccounts = nextArchived
+      ? accounts.filter((a) => a.id !== acc.id)
+      : [...accounts, updatedAcc];
+    const nextArchivedList = nextArchived
+      ? [...archivedAccounts, updatedAcc]
+      : archivedAccounts.filter((a) => a.id !== acc.id);
+
+    setAccounts(nextAccounts);
+    setArchivedAccounts(nextArchivedList);
+    writeClientCache("accounts", [...nextAccounts, ...nextArchivedList]);
+    try {
+      window.localStorage.removeItem("moneylog_swr_v1:all_accounts");
+    } catch {}
+
+    const res = await fetch(`/api/v1/accounts/${acc.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isArchived: !acc.isArchived }),
+      body: JSON.stringify({ isArchived: nextArchived }),
     });
-    load();
+    if (!res.ok) {
+      setAccounts(prevAccounts);
+      setArchivedAccounts(prevArchived);
+      writeClientCache("accounts", [...prevAccounts, ...prevArchived]);
+      const data = await res.json().catch(() => ({}));
+      setMessage((data as { error?: string }).error ?? "無法切換顯示狀態");
+      return;
+    }
+    void load();
   }
 
   async function persistOrder(nextList: AccountRow[]) {
@@ -560,7 +587,7 @@ export function AccountsManager({
                               type="button"
                               onClick={() => toggleVisibility(acc)}
                               aria-label={acc.isArchived ? "顯示" : "隱藏"}
-                              className="p-1 hover:text-[var(--text-primary)]"
+                              className="rounded-lg p-2 active:bg-[var(--border)]/60 hover:text-[var(--text-primary)]"
                             >
                               {acc.isArchived ? (
                                 <EyeOff className="h-4 w-4" />
