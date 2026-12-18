@@ -475,10 +475,10 @@ export function AccountsManager({
           </div>
         )}
 
-        <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-center">
+        <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1.5 text-center">
           <div>
-            <p className="text-xs text-[var(--text-secondary)]">資產</p>
-            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-success)]">
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">資產</p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight text-[var(--status-success)]">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -487,8 +487,8 @@ export function AccountsManager({
             </p>
           </div>
           <div>
-            <p className="text-xs text-[var(--text-secondary)]">負債</p>
-            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-alert)]">
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">負債</p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight text-[var(--status-alert)]">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -497,8 +497,8 @@ export function AccountsManager({
             </p>
           </div>
           <div>
-            <p className="text-xs text-[var(--text-secondary)]">淨總額</p>
-            <p className="tabular-nums mt-0.5 text-xs">
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">淨總額</p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight">
               {!hasLoaded
                 ? "…"
                 : hideAmounts

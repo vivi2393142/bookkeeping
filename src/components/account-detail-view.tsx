@@ -552,28 +552,28 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
         </div>
 
         {/* 4-column summary */}
-        <div className="grid grid-cols-4 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-center">
+        <div className="grid grid-cols-4 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1.5 text-center">
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">存入</p>
-            <p className="tabular-nums mt-0.5 text-xs font-semibold text-[var(--status-success)]">
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">存入</p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight text-[var(--status-success)]">
               {deposit.toLocaleString()}
             </p>
           </div>
           <div>
-            <p className="text-xs text-[var(--text-secondary)]">提款</p>
-            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-alert)]">
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">提款</p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight text-[var(--status-alert)]">
               {withdraw.toLocaleString()}
             </p>
           </div>
           <div>
-            <p className="text-xs text-[var(--text-secondary)]">合計</p>
-            <p className="tabular-nums mt-0.5 text-xs">
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">合計</p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight">
               {netPeriod.toLocaleString()}
             </p>
           </div>
           <div>
-            <p className="text-xs text-[var(--text-secondary)]">結餘</p>
-            <p className="tabular-nums mt-0.5 text-xs">
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">結餘</p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight">
               {currentBalance.toLocaleString()}
             </p>
           </div>
