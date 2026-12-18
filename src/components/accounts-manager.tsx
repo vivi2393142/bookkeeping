@@ -467,6 +467,23 @@ export function AccountsManager({
 
         {Array.from(grouped.entries()).map(([subtype, list]) => {
             const isCardGroup = subtype === "CREDIT_CARD";
+            const isLiabGroup =
+              list[0]?.type === "LIABILITY" ||
+              subtype === "CREDIT_CARD" ||
+              subtype === "LOAN";
+            const includedSum = list
+              .filter((a) => a.includeInTotal)
+              .reduce((s, a) => s + Number(a.balanceTwd), 0);
+            const excludedSum = list
+              .filter((a) => !a.includeInTotal)
+              .reduce((s, a) => s + Number(a.balanceTwd), 0);
+            const hasExcluded = list.some((a) => !a.includeInTotal);
+
+            const formatGroupSum = (val: number) =>
+              hideAmounts
+                ? "••••"
+                : `$ ${Math.abs(val).toLocaleString()}`;
+
             return (
               <section
                 key={subtype}
@@ -476,14 +493,26 @@ export function AccountsManager({
                   <span className="text-xs font-medium text-[var(--text-secondary)]">
                     {SUBTYPE_LABELS[subtype] ?? subtype}
                   </span>
-                  {isCardGroup &&
-                    !editMode &&
-                    list.some((a) => a.cycleSummary !== null) && (
-                      <div className="grid w-40 grid-cols-2 text-right text-[11px] text-[var(--text-secondary)]">
-                        <span>這月份</span>
-                        <span>下月份</span>
-                      </div>
-                    )}
+                  {!editMode && (
+                    <div className="tabular-nums flex items-center gap-3 text-xs font-semibold">
+                      {hasExcluded && (
+                        <span className="text-[var(--text-secondary)]">
+                          {formatGroupSum(excludedSum)}
+                        </span>
+                      )}
+                      <span
+                        className={
+                          isLiabGroup || includedSum < 0
+                            ? includedSum === 0
+                              ? "text-[var(--text-secondary)]"
+                              : "text-[var(--status-alert)]"
+                            : "text-[var(--status-success)]"
+                        }
+                      >
+                        {formatGroupSum(includedSum)}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="divide-y divide-[var(--border)]">
                   {list.map((acc) => {
@@ -586,27 +615,42 @@ export function AccountsManager({
                         </div>
 
                         {isCardGroup && acc.cycleSummary ? (
-                          <div className="tabular-nums grid w-40 grid-cols-2 text-right text-xs font-medium">
-                            <span className="text-[var(--status-alert)]">
-                              {hideAmounts
-                                ? "••••"
-                                : `$ ${acc.cycleSummary.thisCycleSpent.toLocaleString()}`}
-                            </span>
-                            <span className="text-[var(--text-secondary)]">
-                              {hideAmounts
-                                ? "••••"
-                                : `$ ${acc.cycleSummary.nextCycleSpent.toLocaleString()}`}
+                          <div className="flex shrink-0 items-center gap-4">
+                            <div className="tabular-nums flex flex-col items-end text-xs font-medium leading-tight">
+                              <span className="text-[var(--status-alert)]">
+                                {hideAmounts
+                                  ? "••••"
+                                  : `$ ${acc.cycleSummary.thisCycleSpent.toLocaleString()}`}
+                              </span>
+                              <span className="text-[11px] text-[var(--text-secondary)]">
+                                {hideAmounts
+                                  ? "••••"
+                                  : `$ ${acc.cycleSummary.nextCycleSpent.toLocaleString()}`}
+                              </span>
+                            </div>
+                            <span
+                              className={`tabular-nums min-w-[4.5rem] text-right font-medium ${
+                                !acc.includeInTotal
+                                  ? "text-[var(--text-secondary)]"
+                                  : bal < 0
+                                    ? "text-[var(--status-alert)]"
+                                    : ""
+                              }`}
+                            >
+                              {hideAmounts ? "••••" : `$ ${Math.abs(bal).toLocaleString()}`}
                             </span>
                           </div>
                         ) : (
                           <span
                             className={`tabular-nums font-medium ${
-                              acc.type === "LIABILITY" && bal < 0
-                                ? "text-[var(--status-alert)]"
-                                : ""
+                              !acc.includeInTotal
+                                ? "text-[var(--text-secondary)]"
+                                : acc.type === "LIABILITY" && bal < 0
+                                  ? "text-[var(--status-alert)]"
+                                  : ""
                             }`}
                           >
-                            {hideAmounts ? "••••" : bal.toLocaleString()}
+                            {hideAmounts ? "••••" : `$ ${Math.abs(bal).toLocaleString()}`}
                           </span>
                         )}
                       </Link>

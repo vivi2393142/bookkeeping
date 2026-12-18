@@ -83,12 +83,22 @@ export async function GET() {
       .innerJoin(transactions, eq(journalEntries.transactionId, transactions.id))
       .where(eq(transactions.status, "POSTED"));
 
+    const prevRefDate = new Date(now);
+    prevRefDate.setMonth(prevRefDate.getMonth() - 1);
+    const prevCycleMap = new Map<string, string>();
+
     for (const cfg of ccConfigs) {
       const currentCycle = calculateCreditCardDates(
         now,
         cfg.statementClosingDay,
         cfg.paymentDueDay
       );
+      const prevCycle = calculateCreditCardDates(
+        prevRefDate,
+        cfg.statementClosingDay,
+        cfg.paymentDueDay
+      );
+      prevCycleMap.set(cfg.accountId, prevCycle.statementMonthKey);
       cardCycles.set(cfg.accountId, {
         thisCycleSpent: 0,
         nextCycleSpent: 0,
@@ -108,10 +118,11 @@ export async function GET() {
         cfg.paymentDueDay
       );
       const spend = -e.baseAmountMinor;
+      const prevKey = prevCycleMap.get(e.accountId);
       if (txCycle.statementMonthKey === bucket.thisMonthKey) {
         bucket.nextCycleSpent += spend; // unbilled current accruing cycle
-      } else if (txCycle.statementMonthKey < bucket.thisMonthKey) {
-        bucket.thisCycleSpent += spend; // billed/previous cycle
+      } else if (prevKey && txCycle.statementMonthKey === prevKey) {
+        bucket.thisCycleSpent += spend; // previous billed statement cycle
       }
     }
   }
