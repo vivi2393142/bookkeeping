@@ -475,10 +475,10 @@ export function AccountsManager({
           </div>
         )}
 
-        <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-3 text-center">
+        <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-center">
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">資產</p>
-            <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-success)]">
+            <p className="text-xs text-[var(--text-secondary)]">資產</p>
+            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-success)]">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -487,8 +487,8 @@ export function AccountsManager({
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">負債</p>
-            <p className="tabular-nums mt-0.5 text-sm font-semibold text-[var(--status-alert)]">
+            <p className="text-xs text-[var(--text-secondary)]">負債</p>
+            <p className="tabular-nums mt-0.5 text-xs text-[var(--status-alert)]">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -497,8 +497,8 @@ export function AccountsManager({
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-[var(--text-secondary)]">淨總額</p>
-            <p className="tabular-nums mt-0.5 text-sm font-semibold">
+            <p className="text-xs text-[var(--text-secondary)]">淨總額</p>
+            <p className="tabular-nums mt-0.5 text-xs">
               {!hasLoaded
                 ? "…"
                 : hideAmounts
@@ -548,11 +548,11 @@ export function AccountsManager({
                     visibleList.length > 0 ? "border-b border-[var(--border)]" : ""
                   }`}
                 >
-                  <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  <span className="text-xs text-[var(--text-secondary)]">
                     {SUBTYPE_LABELS[subtype] ?? subtype}
                   </span>
                   {!editMode && (
-                    <div className="tabular-nums flex items-center gap-3 text-xs font-semibold">
+                    <div className="tabular-nums flex items-center gap-3 text-xs">
                       {hasExcluded && (
                         <span className="text-[var(--text-secondary)]">
                           {formatGroupSum(excludedSum)}
@@ -581,7 +581,7 @@ export function AccountsManager({
                         <div
                           key={acc.id}
                           data-sort-id={acc.id}
-                          className={`flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors ${
+                          className={`flex items-center justify-between px-3.5 py-2.5 text-xs transition-colors ${
                             draggedId === acc.id
                               ? "bg-[var(--surface-subtle)]"
                               : ""
@@ -599,7 +599,7 @@ export function AccountsManager({
                             <button
                               type="button"
                               onClick={() => openEditModal(acc)}
-                              className="text-left font-medium hover:text-[var(--accent)]"
+                              className="text-left hover:text-[var(--accent)]"
                             >
                               {acc.name}
                             </button>
@@ -650,24 +650,24 @@ export function AccountsManager({
                       <Link
                         key={acc.id}
                         href={`/accounts/${encodeURIComponent(acc.id)}`}
-                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-[var(--surface-subtle)]"
+                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-[var(--surface-subtle)]"
                       >
                         <div className="min-w-0 flex-1 pr-2">
                           <div className="flex items-center gap-2">
                             <span className="truncate">{acc.name}</span>
                             {!acc.includeInTotal && (
-                              <span className="shrink-0 rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                              <span className="shrink-0 rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]">
                                 不計總額
                               </span>
                             )}
                           </div>
                           {isCardGroup && acc.creditCardConfig ? (
-                            <p className="text-[11px] text-[var(--text-secondary)]">
+                            <p className="text-xs text-[var(--text-secondary)]">
                               結帳 {acc.creditCardConfig.statementClosingDay} 日 ·
                               繳款 {acc.creditCardConfig.paymentDueDay} 日
                             </p>
                           ) : isCardGroup ? (
-                            <p className="text-[11px] text-[var(--text-secondary)]">
+                            <p className="text-xs text-[var(--text-secondary)]">
                               點擊設定結帳日以切分本期／下期
                             </p>
                           ) : null}
@@ -675,20 +675,20 @@ export function AccountsManager({
 
                         {isCardGroup && acc.cycleSummary ? (
                           <div className="flex shrink-0 items-center gap-4">
-                            <div className="tabular-nums flex flex-col items-end text-xs font-medium leading-tight">
+                            <div className="tabular-nums flex flex-col items-end text-xs leading-tight">
                               <span className="text-[var(--status-alert)]">
                                 {hideAmounts
                                   ? "••••"
                                   : `$ ${acc.cycleSummary.thisCycleSpent.toLocaleString()}`}
                               </span>
-                              <span className="text-[11px] text-[var(--text-secondary)]">
+                              <span className="text-xs text-[var(--text-secondary)]">
                                 {hideAmounts
                                   ? "••••"
                                   : `$ ${acc.cycleSummary.nextCycleSpent.toLocaleString()}`}
                               </span>
                             </div>
                             <span
-                              className={`tabular-nums min-w-[4.5rem] text-right font-medium ${
+                              className={`tabular-nums min-w-[4.5rem] text-right text-xs ${
                                 !acc.includeInTotal
                                   ? "text-[var(--text-secondary)]"
                                   : bal < 0
@@ -701,7 +701,7 @@ export function AccountsManager({
                           </div>
                         ) : (
                           <span
-                            className={`tabular-nums font-medium ${
+                            className={`tabular-nums text-xs ${
                               !acc.includeInTotal
                                 ? "text-[var(--text-secondary)]"
                                 : acc.type === "LIABILITY" && bal < 0
