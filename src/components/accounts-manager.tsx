@@ -202,7 +202,8 @@ export function AccountsManager({
 
   let totalAssets = 0;
   let totalLiabilities = 0;
-  for (const a of accounts) {
+  const allAssetLiabForTotals = [...accounts, ...archivedAccounts];
+  for (const a of allAssetLiabForTotals) {
     if (!a.includeInTotal) continue;
     const bal = Number(a.balanceTwd);
     if (a.type === "ASSET") totalAssets += bal;
@@ -210,8 +211,7 @@ export function AccountsManager({
   }
 
   const grouped = new Map<string, AccountRow[]>();
-  const listForGrouping = editMode ? [...accounts, ...archivedAccounts] : accounts;
-  for (const row of listForGrouping) {
+  for (const row of allAssetLiabForTotals) {
     const key =
       row.subtype ?? (row.type === "LIABILITY" ? "CREDIT_CARD" : "BANK");
     const list = grouped.get(key) ?? [];
@@ -484,12 +484,20 @@ export function AccountsManager({
                 ? "••••"
                 : `$ ${Math.abs(val).toLocaleString()}`;
 
+            const visibleList = editMode
+              ? list
+              : list.filter((a) => !a.isArchived);
+
             return (
               <section
                 key={subtype}
                 className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
               >
-                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5">
+                <div
+                  className={`flex items-center justify-between bg-[var(--surface-subtle)] px-3.5 py-1.5 ${
+                    visibleList.length > 0 ? "border-b border-[var(--border)]" : ""
+                  }`}
+                >
                   <span className="text-xs font-medium text-[var(--text-secondary)]">
                     {SUBTYPE_LABELS[subtype] ?? subtype}
                   </span>
@@ -514,8 +522,9 @@ export function AccountsManager({
                     </div>
                   )}
                 </div>
-                <div className="divide-y divide-[var(--border)]">
-                  {list.map((acc) => {
+                {visibleList.length > 0 && (
+                  <div className="divide-y divide-[var(--border)]">
+                    {visibleList.map((acc) => {
                     const bal = Number(acc.balanceTwd);
                     if (editMode) {
                       return (
@@ -656,7 +665,8 @@ export function AccountsManager({
                       </Link>
                     );
                   })}
-                </div>
+                  </div>
+                )}
               </section>
             );
           })}
