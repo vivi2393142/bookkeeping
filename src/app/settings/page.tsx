@@ -92,16 +92,16 @@ export default function SettingsPage() {
 
   return (
     <AppShell title="設定">
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         {/* Theme selection */}
         <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-          <div className="border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">
+          <div className="border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5">
+            <span className="text-[11px] text-[var(--text-secondary)]">
               外觀風格
             </span>
           </div>
-          <div className="flex items-center justify-between px-3.5 py-3">
-            <span className="text-sm font-medium">深淺色主題</span>
+          <div className="flex items-center justify-between px-3 py-2.5">
+            <span className="text-xs">深淺色主題</span>
             {mounted && (
               <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs">
                 {(
@@ -115,7 +115,7 @@ export default function SettingsPage() {
                     key={val}
                     type="button"
                     onClick={() => setTheme(val)}
-                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
                       theme === val
                         ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs"
                         : "text-[var(--text-secondary)]"
@@ -135,8 +135,8 @@ export default function SettingsPage() {
             key={group.title}
             className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
           >
-            <div className="border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-1.5">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
+            <div className="border-b border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5">
+              <span className="text-[11px] text-[var(--text-secondary)]">
                 {group.title}
               </span>
             </div>
@@ -145,13 +145,13 @@ export default function SettingsPage() {
                 <Link
                   key={href}
                   href={href}
-                  className="flex items-center justify-between px-3.5 py-3 transition-colors hover:bg-[var(--surface-subtle)]"
+                  className="flex items-center justify-between px-3 py-2.5 transition-colors hover:bg-[var(--surface-subtle)]"
                 >
-                  <div className="flex items-center gap-3">
-                    <Icon className="h-4.5 w-4.5 text-[var(--text-secondary)]" />
+                  <div className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 text-[var(--text-secondary)]" />
                     <div>
-                      <p className="text-sm font-medium">{label}</p>
-                      <p className="text-xs text-[var(--text-secondary)]">
+                      <p className="text-xs">{label}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
                         {desc}
                       </p>
                     </div>

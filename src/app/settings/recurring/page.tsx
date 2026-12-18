@@ -294,11 +294,11 @@ export default function SettingsRecurringPage() {
                 return (
                   <div
                     key={r.id}
-                    className="flex items-center justify-between px-3.5 py-3"
+                    className="flex items-center justify-between px-3 py-2"
                   >
                     <div>
-                      <p className="text-sm font-medium">{r.name}</p>
-                      <p className="tabular-nums text-xs text-[var(--text-secondary)]">
+                      <p className="text-xs">{r.name}</p>
+                      <p className="tabular-nums text-[11px] text-[var(--text-secondary)]">
                         每月 {r.dayOfMonth ?? 1} 日 ·{" "}
                         {tpl.kind === "TRANSFER" ? "轉帳" : "支出"} $
                         {tpl.amount.toLocaleString()}

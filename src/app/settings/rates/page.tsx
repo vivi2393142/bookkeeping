@@ -69,9 +69,9 @@ export default function SettingsRatesPage() {
           {rates.map((r) => (
             <div
               key={r.currency}
-              className="flex items-center justify-between py-2.5 text-sm"
+              className="flex items-center justify-between py-2 text-xs"
             >
-              <span className="font-medium">{r.currency}</span>
+              <span>{r.currency}</span>
               <span className="tabular-nums text-[var(--text-secondary)]">
                 1 {r.currency} ≈ {r.rateToTwd.toFixed(3)} TWD
               </span>

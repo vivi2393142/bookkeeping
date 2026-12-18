@@ -687,7 +687,7 @@ export default function SettingsShortcutsPage() {
                         className="flex min-w-0 flex-1 flex-col items-start gap-1.5 text-left"
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-semibold">{rule.name}</span>
+                          <span className="text-xs">{rule.name}</span>
                           <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-xs text-[var(--text-secondary)]">
                             source: {rule.sourcePattern}
                           </span>
@@ -747,7 +747,7 @@ export default function SettingsShortcutsPage() {
 
             {/* Screenshot analyzer helper */}
             <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <span className="text-sm font-semibold">截圖辨識小幫手</span>
+              <span className="text-xs">截圖辨識小幫手</span>
               <p className="text-xs text-[var(--text-secondary)]">
                 懶得手動打字也可以直接上傳銀行／支付通知截圖，由 AI 辨識格式與 Regex。
               </p>
@@ -906,7 +906,7 @@ export default function SettingsShortcutsPage() {
         {tab === "guide" && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-xs">
-              <h2 className="text-sm font-semibold">極簡 iPhone 捷徑設定（通用所有來源）</h2>
+              <h2 className="text-xs">極簡 iPhone 捷徑設定（通用所有來源）</h2>
               <p className="text-[var(--text-secondary)]">
                 不用在 iPhone 上寫 Regex！所有自動化（Wallet 交易、銀行 Email、簡訊）只要傳兩個欄位給同一個網址，解析與去重（±3 分鐘同金額自動合併）都在這裡處理。
               </p>
@@ -980,7 +980,7 @@ export default function SettingsShortcutsPage() {
 
             {/* Live Pipeline Tester */}
             <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-xs">
-              <span className="text-sm font-semibold">模擬發送測試（不會寫入帳本）</span>
+              <span className="text-xs">模擬發送測試（不會寫入帳本）</span>
               <div className="flex flex-col gap-1">
                 <label className="text-[11px] text-[var(--text-secondary)]">source（來源代號）</label>
                 <input

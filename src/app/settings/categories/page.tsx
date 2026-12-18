@@ -235,7 +235,7 @@ export default function SettingsCategoriesPage() {
                     <div
                       key={item.id}
                       data-sort-id={item.id}
-                      className={`flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors ${
+                      className={`flex items-center justify-between px-3 py-2 text-xs transition-colors ${
                         draggedId === item.id
                           ? "bg-[var(--surface-subtle)]"
                           : ""
@@ -250,7 +250,7 @@ export default function SettingsCategoriesPage() {
                         >
                           <Minus className="h-3.5 w-3.5" />
                         </button>
-                        <span className="font-medium">{item.name}</span>
+                        <span>{item.name}</span>
                       </div>
                       <div
                         role="button"
@@ -282,7 +282,7 @@ export default function SettingsCategoriesPage() {
                 return (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between px-3.5 py-2.5"
+                    className="flex items-center justify-between px-3 py-2"
                   >
                     <button
                       type="button"
@@ -290,16 +290,16 @@ export default function SettingsCategoriesPage() {
                       onClick={() => setSelectedParentId(item.id)}
                       className="flex min-w-0 flex-1 flex-col text-left"
                     >
-                      <span className="text-sm font-medium">
+                      <span className="text-xs">
                         {item.name}
                         {!selectedParent && children.length > 0 && (
-                          <span className="ml-1.5 text-xs text-[var(--text-secondary)]">
+                          <span className="ml-1.5 text-[11px] text-[var(--text-secondary)]">
                             ({children.length})
                           </span>
                         )}
                       </span>
                       {!selectedParent && children.length > 0 && (
-                        <span className="truncate text-xs text-[var(--text-secondary)]">
+                        <span className="truncate text-[11px] text-[var(--text-secondary)]">
                           {children.map((c) => c.name).join(", ")}
                         </span>
                       )}
