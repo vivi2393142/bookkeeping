@@ -404,6 +404,172 @@ export default function SettingsShortcutsPage() {
   const expenseMap = new Map(expenseAccounts.map((a) => [a.id, a.name]));
   const paymentMap = new Map(paymentAccounts.map((a) => [a.id, a.name]));
 
+  const ingestFormNode = showIngestForm ? (
+    <form
+      onSubmit={handleSaveIngestRule}
+      className="flex flex-col gap-3 rounded-xl border border-[var(--accent)]/60 bg-[var(--surface)] p-4"
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold">
+          {editingIngestId ? "編輯解析規則" : "新增解析規則"}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setShowIngestForm(false);
+            resetIngestForm();
+          }}
+          className="text-xs text-[var(--text-secondary)]"
+        >
+          取消
+        </button>
+      </div>
+
+      {/* AI Sample Helper */}
+      <div className="flex flex-col gap-2 rounded-lg bg-[var(--surface-subtle)] p-3">
+        <label className="text-[11px] font-medium text-[var(--text-secondary)]">
+          貼上 1～3 則範例通知原文（可選，可用 AI 自動生成 Regex）
+        </label>
+        <textarea
+          rows={2}
+          value={sampleForAi}
+          onChange={(e) => setSampleForAi(e.target.value)}
+          placeholder="例如：台新信用卡末4碼(5678)於14:00在 全家 消費85元"
+          className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-xs"
+        />
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={generatingAi}
+            onClick={handleGenerateRegexWithAi}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+            {generatingAi ? "生成中..." : "AI 生成 Regex"}
+          </button>
+          <button
+            type="button"
+            disabled={testing || !regexPattern.trim()}
+            onClick={() => handleRunTest(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50"
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            試跑這條規則
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--text-secondary)]">規則名稱</label>
+          <input
+            required
+            value={ruleName}
+            onChange={(e) => setRuleName(e.target.value)}
+            placeholder="台新 Richart 推播"
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--text-secondary)]">
+            來源 source（* 為不限）
+          </label>
+          <input
+            required
+            value={sourcePattern}
+            onChange={(e) => setSourcePattern(e.target.value)}
+            placeholder="richart 或 *"
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label className="text-[11px] text-[var(--text-secondary)]">
+          Regex 表達式（括號群組依序抓金額／商家）
+        </label>
+        <input
+          required
+          value={regexPattern}
+          onChange={(e) => setRegexPattern(e.target.value)}
+          placeholder="在\s*(.+?)\s*消費\s*([\d,]+)"
+          className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs"
+        />
+      </div>
+
+      <div className="grid grid-cols-4 gap-2">
+        <div className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--text-secondary)]">金額群組</label>
+          <input
+            type="number"
+            min={1}
+            value={amountGroup}
+            onChange={(e) => setAmountGroup(e.target.value)}
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--text-secondary)]">商家群組</label>
+          <input
+            type="number"
+            min={1}
+            placeholder="無"
+            value={merchantGroup}
+            onChange={(e) => setMerchantGroup(e.target.value)}
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--text-secondary)]">卡別群組</label>
+          <input
+            type="number"
+            min={1}
+            placeholder="無"
+            value={accountGroup}
+            onChange={(e) => setAccountGroup(e.target.value)}
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--text-secondary)]">優先順序</label>
+          <input
+            type="number"
+            min={1}
+            value={priority}
+            onChange={(e) => setPriority(e.target.value)}
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label className="text-[11px] text-[var(--text-secondary)]">
+          預設付款帳戶（選填，通知沒寫卡別時使用）
+        </label>
+        <select
+          value={defaultAccountId}
+          onChange={(e) => setDefaultAccountId(e.target.value)}
+          className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
+        >
+          <option value="">不指定（由系統自動比對）</option>
+          {paymentAccounts.map((acc) => (
+            <option key={acc.id} value={acc.id}>
+              {acc.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <button
+        type="submit"
+        disabled={savingIngest}
+        className="rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
+      >
+        {savingIngest ? "儲存中..." : editingIngestId ? "更新規則" : "儲存規則"}
+      </button>
+    </form>
+  ) : null;
+
   return (
     <AppShell
       title={showIngestForm ? (editingIngestId ? "編輯解析規則" : "新增解析規則") : "iPhone 自動記帳"}
@@ -489,171 +655,7 @@ export default function SettingsShortcutsPage() {
               </button>
             </div>
 
-            {showIngestForm && (
-              <form
-                onSubmit={handleSaveIngestRule}
-                className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">
-                    {editingIngestId ? "編輯解析規則" : "新增解析規則"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowIngestForm(false);
-                      resetIngestForm();
-                    }}
-                    className="text-xs text-[var(--text-secondary)]"
-                  >
-                    取消
-                  </button>
-                </div>
-
-                {/* AI Sample Helper */}
-                <div className="flex flex-col gap-2 rounded-lg bg-[var(--surface-subtle)] p-3">
-                  <label className="text-[11px] font-medium text-[var(--text-secondary)]">
-                    貼上 1～3 則範例通知原文（可選，可用 AI 自動生成 Regex）
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={sampleForAi}
-                    onChange={(e) => setSampleForAi(e.target.value)}
-                    placeholder="例如：台新信用卡末4碼(5678)於14:00在 全家 消費85元"
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-xs"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={generatingAi}
-                      onClick={handleGenerateRegexWithAi}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      {generatingAi ? "生成中..." : "AI 生成 Regex"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={testing || !regexPattern.trim()}
-                      onClick={() => handleRunTest(true)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50"
-                    >
-                      <FlaskConical className="h-3.5 w-3.5" />
-                      試跑這條規則
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-[var(--text-secondary)]">規則名稱</label>
-                    <input
-                      required
-                      value={ruleName}
-                      onChange={(e) => setRuleName(e.target.value)}
-                      placeholder="台新 Richart 推播"
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-[var(--text-secondary)]">
-                      來源 source（* 為不限）
-                    </label>
-                    <input
-                      required
-                      value={sourcePattern}
-                      onChange={(e) => setSourcePattern(e.target.value)}
-                      placeholder="richart 或 *"
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] text-[var(--text-secondary)]">
-                    Regex 表達式（括號群組依序抓金額／商家）
-                  </label>
-                  <input
-                    required
-                    value={regexPattern}
-                    onChange={(e) => setRegexPattern(e.target.value)}
-                    placeholder="在\s*(.+?)\s*消費\s*([\d,]+)"
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs"
-                  />
-                </div>
-
-                <div className="grid grid-cols-4 gap-2">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-[var(--text-secondary)]">金額群組</label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={amountGroup}
-                      onChange={(e) => setAmountGroup(e.target.value)}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-[var(--text-secondary)]">商家群組</label>
-                    <input
-                      type="number"
-                      min={1}
-                      placeholder="無"
-                      value={merchantGroup}
-                      onChange={(e) => setMerchantGroup(e.target.value)}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-[var(--text-secondary)]">卡別群組</label>
-                    <input
-                      type="number"
-                      min={1}
-                      placeholder="無"
-                      value={accountGroup}
-                      onChange={(e) => setAccountGroup(e.target.value)}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-[var(--text-secondary)]">優先順序</label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={priority}
-                      onChange={(e) => setPriority(e.target.value)}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] text-[var(--text-secondary)]">
-                    預設付款帳戶（選填，通知沒寫卡別時使用）
-                  </label>
-                  <select
-                    value={defaultAccountId}
-                    onChange={(e) => setDefaultAccountId(e.target.value)}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-xs"
-                  >
-                    <option value="">不指定（由系統自動比對）</option>
-                    {paymentAccounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={savingIngest}
-                  className="rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
-                >
-                  {savingIngest ? "儲存中..." : editingIngestId ? "更新規則" : "儲存規則"}
-                </button>
-              </form>
-            )}
+            {showIngestForm && !editingIngestId && ingestFormNode}
 
             {/* Existing ingest rules list */}
             {loading ? (
@@ -673,13 +675,18 @@ export default function SettingsShortcutsPage() {
               </div>
             ) : (
               <div className="flex flex-col gap-2">
-                {ingestRules.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className={`flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 ${
-                      !rule.isEnabled ? "opacity-55" : ""
-                    }`}
-                  >
+                {[...ingestRules]
+                  .sort((a, b) => Number(b.isEnabled) - Number(a.isEnabled) || a.priority - b.priority)
+                  .map((rule) =>
+                  showIngestForm && editingIngestId === rule.id ? (
+                    <React.Fragment key={rule.id}>{ingestFormNode}</React.Fragment>
+                  ) : (
+                    <div
+                      key={rule.id}
+                      className={`flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 ${
+                        !rule.isEnabled ? "opacity-55" : ""
+                      }`}
+                    >
                     <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"

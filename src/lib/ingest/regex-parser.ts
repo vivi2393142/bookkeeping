@@ -169,7 +169,7 @@ export function parseNotificationDeterministic(
     }
   }
 
-  if (amountMinor === null || amountMinor <= 0) {
+  if (amountMinor === null || amountMinor < 0) {
     throw new Error(
       `無法從通知解析有效金額: "${normalizedText}"`
     );

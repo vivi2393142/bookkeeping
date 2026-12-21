@@ -29,7 +29,7 @@ const WALLET_SOURCES = new Set([
 ]);
 
 export interface IngestResult {
-  status: "POSTED" | "NEEDS_REVIEW" | "DUPLICATE" | "MERGED_DUPLICATE";
+  status: "POSTED" | "NEEDS_REVIEW" | "DUPLICATE" | "MERGED_DUPLICATE" | "IGNORED_ZERO_AMOUNT";
   transaction_id: string | null;
   merged_with_id: string | null;
   possible_duplicate_of: string[] | null;
@@ -77,6 +77,16 @@ export async function processIngestRequest(
     .from(ingestRules)
     .orderBy(asc(ingestRules.priority));
   const parsed = parseNotificationDeterministic(req, customRules);
+  if (parsed.amountMinor === 0) {
+    return {
+      status: "IGNORED_ZERO_AMOUNT",
+      transaction_id: null,
+      merged_with_id: null,
+      possible_duplicate_of: null,
+      parsed_data: null,
+      reasoning: "金額為 0 元（如進站通知），已自動略過不記帳",
+    };
+  }
   const timestampIso = req.timestamp
     ? new Date(req.timestamp).toISOString()
     : new Date().toISOString();

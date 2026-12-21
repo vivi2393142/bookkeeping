@@ -148,4 +148,18 @@ describe("Ingest Regex & Dedup Pipeline", () => {
     expect(res.parsed_data?.merchant).toBe("全家便利商店");
     expect(res.parsed_data?.credit_account_id).toBe("acc-gogo");
   });
+
+  it("skips 0 TWD notifications with IGNORED_ZERO_AMOUNT", async () => {
+    const zeroEntry = await processIngestRequest(
+      {
+        raw_text: "於16:59在 捷運乘車碼 消費 NT$ 0 元",
+        source: "wallet",
+        currency_hint: "TWD",
+        timestamp: "2026-12-20T08:59:47Z",
+      },
+      db
+    );
+    expect(zeroEntry.status).toBe("IGNORED_ZERO_AMOUNT");
+    expect(zeroEntry.transaction_id).toBeNull();
+  });
 });
