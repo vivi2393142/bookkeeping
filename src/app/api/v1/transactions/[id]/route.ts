@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -11,6 +11,12 @@ import {
   journalEntries,
   transactions,
 } from "@/lib/db/schema";
+import {
+  convertExpenseToAr,
+  extractCounterpartyNameFromDesc,
+  isPayableAccount,
+  isReceivableAccount,
+} from "@/lib/ledger/ar-service";
 import { validateTransactionBalance } from "@/lib/ledger/balance";
 import { FX_RATE_SCALE } from "@/lib/ledger/money";
 
@@ -59,6 +65,19 @@ const UpdateTxSchema = z.object({
   amountTwd: z.number().int().positive().optional(),
   debitAccountId: z.string().min(1).optional(),
   creditAccountId: z.string().min(1).optional(),
+  arSplits: z
+    .array(
+      z.object({
+        counterpartyName: z.string().min(1),
+        amountTwd: z.number().int().positive(),
+      })
+    )
+    .optional(),
+  apPayable: z
+    .object({
+      counterpartyName: z.string().min(1),
+    })
+    .optional(),
 });
 
 export async function PATCH(
@@ -139,13 +158,18 @@ export async function PATCH(
             })
             .where(eq(journalEntries.id, creditLeg.id));
 
-          // Ensure transfers into an ASSET:RECEIVABLE account have an OPEN AR record
+          // Ensure transfers into an AR/AP account have an OPEN AR/AP record
           const [debitAcc] = await tx
             .select()
             .from(accounts)
             .where(eq(accounts.id, newDebitAcc))
             .limit(1);
-          if (debitAcc?.subtype === "RECEIVABLE" && debitAcc.type === "ASSET") {
+          const [creditAcc] = await tx
+            .select()
+            .from(accounts)
+            .where(eq(accounts.id, newCreditAcc))
+            .limit(1);
+          if (debitAcc && isReceivableAccount(debitAcc)) {
             const existingAr = await tx
               .select({ id: arRecords.id })
               .from(arRecords)
@@ -158,8 +182,7 @@ export async function PATCH(
                 .where(eq(transactions.id, id))
                 .limit(1);
               const rawDesc = d.description ?? txRow[0]?.description ?? "";
-              const cleaned = rawDesc.replace(/^[xX]\s*/, "").trim();
-              const cpName = cleaned.split(/\s+/)[0] || "一般應收款";
+              const cpName = extractCounterpartyNameFromDesc(rawDesc, "一般應收款");
               const existingCp = await tx
                 .select({ id: counterparties.id })
                 .from(counterparties)
@@ -179,10 +202,135 @@ export async function PATCH(
                 status: "OPEN",
               });
             }
+          } else if (creditAcc && isPayableAccount(creditAcc)) {
+            const existingAp = await tx
+              .select({ id: arRecords.id })
+              .from(arRecords)
+              .where(eq(arRecords.journalEntryId, creditLeg.id))
+              .limit(1);
+            if (!existingAp[0]) {
+              const txRow = await tx
+                .select({ description: transactions.description })
+                .from(transactions)
+                .where(eq(transactions.id, id))
+                .limit(1);
+              const rawDesc = d.description ?? txRow[0]?.description ?? "";
+              const cpName = extractCounterpartyNameFromDesc(rawDesc, "一般應付款");
+              const existingCp = await tx
+                .select({ id: counterparties.id })
+                .from(counterparties)
+                .where(eq(counterparties.name, cpName))
+                .limit(1);
+              let cpId = existingCp[0]?.id;
+              if (!cpId) {
+                cpId = crypto.randomUUID();
+                await tx.insert(counterparties).values({ id: cpId, name: cpName });
+              }
+              await tx.insert(arRecords).values({
+                id: crypto.randomUUID(),
+                journalEntryId: creditLeg.id,
+                counterpartyId: cpId,
+                originalAmount: newAmt,
+                direction: "PAYABLE",
+                status: "OPEN",
+              });
+            }
+          }
+
+          if (d.apPayable) {
+            const cpName = d.apPayable.counterpartyName.trim();
+            const existingCp = await tx
+              .select({ id: counterparties.id })
+              .from(counterparties)
+              .where(eq(counterparties.name, cpName))
+              .limit(1);
+            let cpId = existingCp[0]?.id;
+            if (!cpId) {
+              cpId = crypto.randomUUID();
+              await tx.insert(counterparties).values({ id: cpId, name: cpName });
+            }
+            const apAccRows = await tx
+              .select()
+              .from(accounts)
+              .where(
+                and(eq(accounts.type, "LIABILITY"), eq(accounts.subtype, "RECEIVABLE"))
+              )
+              .limit(1);
+            let apAccountId = apAccRows[0]?.id;
+            if (!apAccountId) {
+              apAccountId = crypto.randomUUID();
+              await tx.insert(accounts).values({
+                id: apAccountId,
+                name: "AP",
+                type: "LIABILITY",
+                subtype: "RECEIVABLE",
+                currency: "TWD",
+                includeInTotal: true,
+              });
+            }
+            await tx
+              .update(journalEntries)
+              .set({ accountId: apAccountId })
+              .where(eq(journalEntries.id, creditLeg.id));
+            const existingAp = await tx
+              .select({ id: arRecords.id })
+              .from(arRecords)
+              .where(eq(arRecords.journalEntryId, creditLeg.id))
+              .limit(1);
+            if (!existingAp[0]) {
+              await tx.insert(arRecords).values({
+                id: crypto.randomUUID(),
+                journalEntryId: creditLeg.id,
+                counterpartyId: cpId,
+                originalAmount: newAmt,
+                direction: "PAYABLE",
+                status: "OPEN",
+              });
+            }
           }
         }
       }
     });
+
+    if (d.arSplits && d.arSplits.length > 0 && !d.apPayable) {
+      const arAccRows = await db
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.type, "ASSET"), eq(accounts.subtype, "RECEIVABLE")))
+        .limit(1);
+      let arAccountId = arAccRows[0]?.id;
+      if (!arAccountId) {
+        arAccountId = crypto.randomUUID();
+        await db.insert(accounts).values({
+          id: arAccountId,
+          name: "AR",
+          type: "ASSET",
+          subtype: "RECEIVABLE",
+          currency: "TWD",
+          includeInTotal: true,
+        });
+      }
+      const splits: Array<{ counterpartyId: string; amount: number }> = [];
+      for (const s of d.arSplits) {
+        const cpName = s.counterpartyName.trim();
+        const existingCp = await db
+          .select({ id: counterparties.id })
+          .from(counterparties)
+          .where(eq(counterparties.name, cpName))
+          .limit(1);
+        let cpId = existingCp[0]?.id;
+        if (!cpId) {
+          cpId = crypto.randomUUID();
+          await db.insert(counterparties).values({ id: cpId, name: cpName });
+        }
+        splits.push({ counterpartyId: cpId, amount: s.amountTwd });
+      }
+      await convertExpenseToAr({
+        transactionId: id,
+        arAccountId,
+        splits,
+      });
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err) {

@@ -101,6 +101,7 @@ export function MonthLedgerView({
   const [reviewCount, setReviewCount] = React.useState(
     () => initialReviewCount ?? 0
   );
+  const [syncError, setSyncError] = React.useState<string | null>(null);
   const hasHydratedInitial = React.useRef(Boolean(initialItems));
 
   const hasAdvancedFilter =
@@ -255,6 +256,25 @@ export function MonthLedgerView({
     return () => clearTimeout(timer);
   }, [month, initialMonth, hasAdvancedFilter, load]);
 
+  React.useEffect(() => {
+    const checkSyncError = () => {
+      try {
+        const err = window.localStorage.getItem("moneylog_sync_error");
+        if (err) {
+          setSyncError(err);
+          window.localStorage.removeItem("moneylog_sync_error");
+        }
+      } catch {}
+    };
+    checkSyncError();
+    const onSynced = () => {
+      checkSyncError();
+      void load();
+    };
+    window.addEventListener("moneylog-tx-synced", onSynced);
+    return () => window.removeEventListener("moneylog-tx-synced", onSynced);
+  }, [load]);
+
   function resetSearchFilters() {
     setQuery("");
     setSearchPeriod("all");
@@ -372,6 +392,19 @@ export function MonthLedgerView({
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
       >
+        {syncError && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--status-alert)]/40 bg-[var(--status-alert)]/10 px-3 py-2 text-xs text-[var(--status-alert)]">
+            <span>{syncError}</span>
+            <button
+              type="button"
+              onClick={() => setSyncError(null)}
+              aria-label="關閉錯誤提示"
+              className="shrink-0 p-0.5"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         {showSearch && (
           <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
             <div className="flex items-center gap-2 rounded-lg bg-[var(--surface-subtle)] px-2.5 py-2">

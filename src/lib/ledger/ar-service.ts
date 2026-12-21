@@ -213,6 +213,33 @@ export interface ConvertExpenseToArInput {
   splits: ArSplitItem[];
 }
 
+export function isReceivableAccount(acc: {
+  type?: string | null;
+  subtype?: string | null;
+  name?: string | null;
+}): boolean {
+  if (acc.type !== "ASSET") return false;
+  if (acc.subtype === "RECEIVABLE") return true;
+  return /^(AR|應收)/i.test((acc.name ?? "").trim());
+}
+
+export function isPayableAccount(acc: {
+  type?: string | null;
+  subtype?: string | null;
+  name?: string | null;
+}): boolean {
+  if (acc.subtype === "RECEIVABLE" && acc.type === "LIABILITY") return true;
+  return /^(AP|應付)/i.test((acc.name ?? "").trim());
+}
+
+export function extractCounterpartyNameFromDesc(
+  rawDesc: string,
+  fallback: string
+): string {
+  const cleaned = rawDesc.replace(/^[xX]\s*/, "").trim();
+  return cleaned.split(/\s+/)[0] || fallback;
+}
+
 /**
  * Convert an existing simple expense transaction (1 debit Expense, 1 credit Payment)
  * into a full or partial AR split without breaking double-entry conservation.

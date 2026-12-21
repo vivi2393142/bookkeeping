@@ -11,6 +11,11 @@ import {
   journalEntries,
   transactions,
 } from "@/lib/db/schema";
+import {
+  extractCounterpartyNameFromDesc,
+  isPayableAccount,
+  isReceivableAccount,
+} from "@/lib/ledger/ar-service";
 import { computeFxRateScaled, FX_RATE_SCALE } from "@/lib/ledger/money";
 import { recordTransaction, type JournalLineInput } from "@/lib/ledger/service";
 
@@ -382,8 +387,7 @@ export async function POST(req: Request) {
       let fromArAttachment: JournalLineInput["arAttachment"] | undefined;
 
       const resolveCounterpartyFromDesc = async (fallback: string) => {
-        const cleaned = d.description.replace(/^[xX]\s*/, "").trim();
-        const cpName = cleaned.split(/\s+/)[0] || fallback;
+        const cpName = extractCounterpartyNameFromDesc(d.description, fallback);
         const existingCp = await db
           .select()
           .from(counterparties)
@@ -397,7 +401,7 @@ export async function POST(req: Request) {
         return cpId;
       };
 
-      if (toAcc?.subtype === "RECEIVABLE" && toAcc.type === "ASSET") {
+      if (toAcc && isReceivableAccount(toAcc)) {
         const cpId = await resolveCounterpartyFromDesc("一般應收款");
         toArAttachment = {
           counterpartyId: cpId,
@@ -405,9 +409,17 @@ export async function POST(req: Request) {
           direction: "RECEIVABLE",
           status: "OPEN",
         };
-      } else if (fromAcc?.subtype === "RECEIVABLE" && fromAcc.type === "LIABILITY") {
+      } else if (fromAcc && isPayableAccount(fromAcc)) {
         const cpId = await resolveCounterpartyFromDesc("一般應付款");
         fromArAttachment = {
+          counterpartyId: cpId,
+          originalAmount: baseTwd,
+          direction: "PAYABLE",
+          status: "OPEN",
+        };
+      } else if (toAcc && isPayableAccount(toAcc)) {
+        const cpId = await resolveCounterpartyFromDesc("一般應付款");
+        toArAttachment = {
           counterpartyId: cpId,
           originalAmount: baseTwd,
           direction: "PAYABLE",

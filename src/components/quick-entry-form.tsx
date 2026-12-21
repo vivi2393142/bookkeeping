@@ -255,9 +255,23 @@ export function QuickEntryForm({
   );
   const [submitting, setSubmitting] = React.useState(false);
   const [showCopyMenu, setShowCopyMenu] = React.useState(false);
+  const [copyDateMode, setCopyDateMode] = React.useState<"now" | "source">(() => {
+    if (typeof window === "undefined") return "now";
+    try {
+      return window.localStorage.getItem("moneylog_copy_date_mode") === "source"
+        ? "source"
+        : "now";
+    } catch {
+      return "now";
+    }
+  });
+  const [recentDescriptions, setRecentDescriptions] = React.useState<string[]>([]);
+  const [showDescSuggestions, setShowDescSuggestions] = React.useState(false);
+  const descInputRef = React.useRef<HTMLInputElement | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const prefilledTransferRef = React.useRef(false);
-  const copiedTxRef = React.useRef(false);
+  const lastExpenseCatIdRef = React.useRef<string>("");
+  const lastIncomeCatIdRef = React.useRef<string>("");
   const replaceExprOnNextDigitRef = React.useRef(false);
   const hydratedTxRef = React.useRef(Boolean(initialTransaction));
   const touchStartX = React.useRef<number | null>(null);
@@ -271,6 +285,8 @@ export function QuickEntryForm({
       entries: Array<{
         accountId: string;
         accountType: string;
+        amount?: number;
+        currency?: string;
         baseAmountMinor: number;
       }>;
     }) => {
@@ -281,19 +297,53 @@ export function QuickEntryForm({
       setDescription(tx.description);
       setMemo(tx.memo ?? "");
 
-      const debitLeg = tx.entries.find((e) => e.baseAmountMinor > 0);
+      const debitLegs = tx.entries.filter((e) => e.baseAmountMinor > 0);
+      const debitLeg = debitLegs[0];
       const creditLeg = tx.entries.find((e) => e.baseAmountMinor < 0);
-      if (debitLeg) setExpr(String(debitLeg.baseAmountMinor));
+      const totalBaseMinor = debitLegs.reduce((s, e) => s + e.baseAmountMinor, 0);
+
+      const legWithCurrency =
+        creditLeg?.currency && creditLeg.currency !== "TWD"
+          ? creditLeg
+          : debitLeg?.currency && debitLeg.currency !== "TWD"
+            ? debitLeg
+            : null;
+
+      if (legWithCurrency?.currency) {
+        setCurrency(legWithCurrency.currency);
+        const origAmt = Math.abs(legWithCurrency.amount ?? totalBaseMinor);
+        setExpr(
+          ["JPY", "KRW"].includes(legWithCurrency.currency)
+            ? String(origAmt)
+            : String(origAmt / 100)
+        );
+        setBaseAmountTwd(String(totalBaseMinor));
+      } else {
+        setCurrency("TWD");
+        if (totalBaseMinor > 0) setExpr(String(totalBaseMinor));
+      }
 
       const hasExp = tx.entries.some((e) => e.accountType === "EXPENSE");
       const hasInc = tx.entries.some((e) => e.accountType === "INCOME");
       if (hasExp) {
         setKind("EXPENSE");
         if (creditLeg) setFromAccountId(creditLeg.accountId);
-        if (debitLeg) setToAccountId(debitLeg.accountId);
+        const expLeg =
+          tx.entries.find((e) => e.accountType === "EXPENSE" && e.baseAmountMinor > 0) ??
+          debitLeg;
+        if (expLeg) {
+          setToAccountId(expLeg.accountId);
+          lastExpenseCatIdRef.current = expLeg.accountId;
+        }
       } else if (hasInc) {
         setKind("INCOME");
-        if (creditLeg) setFromAccountId(creditLeg.accountId);
+        const incLeg =
+          tx.entries.find((e) => e.accountType === "INCOME" && e.baseAmountMinor < 0) ??
+          creditLeg;
+        if (incLeg) {
+          setFromAccountId(incLeg.accountId);
+          lastIncomeCatIdRef.current = incLeg.accountId;
+        }
         if (debitLeg) setToAccountId(debitLeg.accountId);
       } else {
         setKind("TRANSFER");
@@ -355,7 +405,6 @@ export function QuickEntryForm({
               ? items.find((it: { id?: string }) => it.id === targetTxId)
               : null;
             if (found) {
-              if (!editTransactionId) copiedTxRef.current = true;
               applyTransactionData(found);
               if (!editTransactionId && copyDateMode === "now") {
                 const now = new Date();
@@ -371,6 +420,36 @@ export function QuickEntryForm({
             }
           }
         }
+      } catch {
+        // Ignore storage errors
+      }
+      try {
+        const descSet = new Set<string>();
+        const savedDescsRaw = window.localStorage.getItem("moneylog_recent_descriptions");
+        if (savedDescsRaw) {
+          const arr = JSON.parse(savedDescsRaw);
+          if (Array.isArray(arr)) {
+            for (const s of arr) {
+              if (typeof s === "string" && s.trim()) descSet.add(s.trim());
+            }
+          }
+        }
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (!k || !k.startsWith("moneylog_swr_v1:ledger:")) continue;
+          const raw = window.localStorage.getItem(k);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          const items = Array.isArray(parsed) ? parsed : parsed?.items;
+          if (!Array.isArray(items)) continue;
+          for (const it of items) {
+            if (typeof it?.description === "string" && it.description.trim()) {
+              descSet.add(it.description.trim());
+            }
+            if (descSet.size >= 200) break;
+          }
+        }
+        setRecentDescriptions(Array.from(descSet));
       } catch {
         // Ignore storage errors
       }
@@ -435,7 +514,6 @@ export function QuickEntryForm({
         }
 
         if (txData?.transaction && !hydratedTxRef.current) {
-          if (!editTransactionId) copiedTxRef.current = true;
           applyTransactionData(txData.transaction);
           if (!editTransactionId && copyDateMode === "now") {
             const now = new Date();
@@ -443,7 +521,10 @@ export function QuickEntryForm({
             setCalYear(now.getFullYear());
             setCalMonth(now.getMonth());
           }
-          if (!editTransactionId) setActiveDock("amount");
+          if (!editTransactionId) {
+            replaceExprOnNextDigitRef.current = true;
+            setActiveDock("amount");
+          }
           return;
         }
         if (hydratedTxRef.current) return;
@@ -476,23 +557,78 @@ export function QuickEntryForm({
       .catch(() => {});
   }, [editTransactionId, initialAccounts, initialTransaction]);
 
-  React.useEffect(() => {
-    if (isEditing) return;
-    if (copiedTxRef.current) {
-      copiedTxRef.current = false;
-      return;
-    }
-    if (kind === "TRANSFER" && prefilledTransferRef.current) {
-      prefilledTransferRef.current = false;
-    } else {
-      setFromAccountId("");
-      setToAccountId("");
-    }
-    if (kind === "TRANSFER") {
-      setEnableAr(false);
-    }
-    setExpandedCatParentId(null);
-  }, [kind, isEditing]);
+  const isAssetOrLiabId = React.useCallback(
+    (id: string) => {
+      if (!id) return false;
+      const acc = accounts.find((a) => a.id === id);
+      return acc?.type === "ASSET" || acc?.type === "LIABILITY";
+    },
+    [accounts]
+  );
+
+  const handleKindChange = React.useCallback(
+    (nextKind: "EXPENSE" | "INCOME" | "TRANSFER") => {
+      if (nextKind === kind) return;
+
+      if (kind === "EXPENSE" && toAccountId && !isAssetOrLiabId(toAccountId)) {
+        lastExpenseCatIdRef.current = toAccountId;
+      } else if (kind === "INCOME" && fromAccountId && !isAssetOrLiabId(fromAccountId)) {
+        lastIncomeCatIdRef.current = fromAccountId;
+      }
+
+      const outAsset =
+        kind === "INCOME"
+          ? isAssetOrLiabId(toAccountId)
+            ? toAccountId
+            : ""
+          : isAssetOrLiabId(fromAccountId)
+            ? fromAccountId
+            : "";
+
+      const inAsset =
+        kind === "TRANSFER"
+          ? isAssetOrLiabId(toAccountId)
+            ? toAccountId
+            : ""
+          : kind === "INCOME"
+            ? isAssetOrLiabId(toAccountId)
+              ? toAccountId
+              : ""
+            : isAssetOrLiabId(fromAccountId)
+              ? fromAccountId
+              : "";
+
+      let nextFrom = "";
+      let nextTo = "";
+      if (nextKind === "EXPENSE") {
+        nextFrom = outAsset;
+        nextTo = lastExpenseCatIdRef.current || "";
+      } else if (nextKind === "INCOME") {
+        nextFrom = lastIncomeCatIdRef.current || "";
+        nextTo = inAsset;
+      } else {
+        nextFrom = outAsset;
+        nextTo = inAsset && inAsset !== outAsset ? inAsset : "";
+        setEnableAr(false);
+      }
+
+      setFromAccountId(nextFrom);
+      setToAccountId(nextTo);
+      setKind(nextKind);
+      setExpandedCatParentId(null);
+
+      if (Number(evaluateCalcExpression(expr)) > 0) {
+        if (nextKind === "TRANSFER") {
+          setActiveDock(!nextFrom ? "from" : !nextTo ? "to" : "none");
+        } else if (nextKind === "EXPENSE") {
+          setActiveDock(!nextTo ? "category" : !nextFrom ? "from" : "none");
+        } else {
+          setActiveDock(!nextFrom ? "category" : !nextTo ? "to" : "none");
+        }
+      }
+    },
+    [kind, fromAccountId, toAccountId, isAssetOrLiabId, expr]
+  );
 
   const numericAmount = Number(evaluateCalcExpression(expr) || "0");
 
@@ -641,11 +777,25 @@ export function QuickEntryForm({
     setMessage(null);
 
     try {
-      const monthKey = payload.postedAt.slice(0, 7);
+      const monthKey = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}`;
       const baseAmt =
         currency === "TWD"
           ? Math.round(evaluated)
           : Math.round(Number(baseAmountTwd || evaluated));
+
+      if (typeof window !== "undefined" && description.trim()) {
+        try {
+          const nextRecent = [
+            description.trim(),
+            ...recentDescriptions.filter((d) => d !== description.trim()),
+          ].slice(0, 100);
+          setRecentDescriptions(nextRecent);
+          window.localStorage.setItem(
+            "moneylog_recent_descriptions",
+            JSON.stringify(nextRecent)
+          );
+        } catch {}
+      }
 
       if (isEditing && editTransactionId) {
         const debitAccId = toAccountId;
@@ -670,6 +820,7 @@ export function QuickEntryForm({
           }>;
           needsReviewCount: number;
         }>(`ledger:${monthKey}`);
+        const prevCachedSnapshot = cached;
         if (cached) {
           const debitAcc = accounts.find((a) => a.id === debitAccId);
           const creditAcc = accounts.find((a) => a.id === creditAccId);
@@ -720,9 +871,23 @@ export function QuickEntryForm({
             amountTwd: baseAmt,
             debitAccountId: debitAccId,
             creditAccountId: creditAccId,
+            arSplits: payload.arSplits,
+            apPayable: payload.apPayable,
           }),
         })
-          .then(() => {
+          .then(async (res) => {
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              if (prevCachedSnapshot) {
+                writeClientCache(`ledger:${monthKey}`, prevCachedSnapshot);
+              }
+              try {
+                window.localStorage.setItem(
+                  "moneylog_sync_error",
+                  errData.error ?? "更新交易失敗，已還原變更"
+                );
+              } catch {}
+            }
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("moneylog-tx-synced"));
             }
@@ -810,7 +975,39 @@ export function QuickEntryForm({
           body: JSON.stringify(payload),
         })
           .then(async (res) => {
-            if (!res.ok) throw new Error("Sync failed");
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              const errMsg = errData.error ?? "儲存失敗，已自動還原這筆紀錄";
+              const latest = readClientCache<{
+                items: Array<typeof newItem>;
+                needsReviewCount: number;
+              }>(`ledger:${monthKey}`);
+              if (latest) {
+                writeClientCache(`ledger:${monthKey}`, {
+                  ...latest,
+                  items: latest.items.filter((it) => it.id !== tempId),
+                });
+              }
+              const latestAccs = readClientCache<
+                Array<AccountOption & { balanceTwd?: number }>
+              >("accounts");
+              if (latestAccs) {
+                writeClientCache(
+                  "accounts",
+                  latestAccs.map((a) => {
+                    if (typeof a.balanceTwd !== "number") return a;
+                    if (a.id === legPlusId) return { ...a, balanceTwd: a.balanceTwd - baseAmt };
+                    if (a.id === legMinusId) return { ...a, balanceTwd: a.balanceTwd + baseAmt };
+                    return a;
+                  })
+                );
+              }
+              try {
+                window.localStorage.setItem("moneylog_sync_error", errMsg);
+              } catch {}
+              setMessage(errMsg);
+              return;
+            }
             const data = await res.json();
             if (data.id) {
               const latest = readClientCache<{
@@ -904,12 +1101,7 @@ export function QuickEntryForm({
             <button
               key={val}
               type="button"
-              onClick={() => {
-                setKind(val);
-                if (Number(evaluateCalcExpression(expr)) > 0) {
-                  setActiveDock(val === "TRANSFER" ? "from" : "category");
-                }
-              }}
+              onClick={() => handleKindChange(val)}
               className={`rounded-lg border py-2 text-sm font-semibold transition-all duration-75 active:scale-[0.97] active:bg-[var(--surface-subtle)] ${
                 active
                   ? val === "EXPENSE"
@@ -932,13 +1124,19 @@ export function QuickEntryForm({
         <button
           type="button"
           onClick={() => setActiveDock("date")}
-          className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
+          className={`flex w-full items-center py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
             activeDock === "date"
-              ? "border-[var(--accent)]"
-              : "border-[var(--border)]"
+              ? "border-b-2 border-[var(--accent)] bg-[var(--accent)]/5"
+              : "border-b border-[var(--border)]"
           }`}
         >
-          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+          <span
+            className={`w-14 shrink-0 text-xs ${
+              activeDock === "date"
+                ? "font-semibold text-[var(--accent)]"
+                : "text-[var(--text-secondary)]"
+            }`}
+          >
             日
           </span>
           <span className="tabular-nums text-sm font-medium">
@@ -948,10 +1146,10 @@ export function QuickEntryForm({
 
         {/* Amount */}
         <div
-          className={`flex w-full items-center justify-between border-b py-2 text-sm ${
+          className={`flex w-full items-center justify-between py-2 text-sm transition-colors ${
             activeDock === "amount"
-              ? "border-[var(--accent)]"
-              : "border-[var(--border)]"
+              ? "border-b-2 border-[var(--accent)] bg-[var(--accent)]/5"
+              : "border-b border-[var(--border)]"
           }`}
         >
           <button
@@ -962,12 +1160,21 @@ export function QuickEntryForm({
             }}
             className="flex flex-1 items-center text-left transition-colors active:bg-[var(--surface-subtle)]"
           >
-            <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+            <span
+              className={`w-14 shrink-0 text-xs ${
+                activeDock === "amount"
+                  ? "font-semibold text-[var(--accent)]"
+                  : "text-[var(--text-secondary)]"
+              }`}
+            >
               金額
             </span>
             <div className="flex flex-1 items-baseline justify-between gap-2 pr-2">
               <span className="tabular-nums text-sm font-semibold">
                 $ {formatExprDisplay(expr)}
+                {activeDock === "amount" && (
+                  <span className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-[var(--accent)] align-middle" />
+                )}
               </span>
               <span className="text-xs text-[var(--text-secondary)]">
                 {currency}
@@ -1065,13 +1272,19 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("from")}
-              className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
+              className={`flex w-full items-center py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
                 activeDock === "from"
-                  ? "border-[var(--accent)]"
-                  : "border-[var(--border)]"
+                  ? "border-b-2 border-[var(--accent)] bg-[var(--accent)]/5"
+                  : "border-b border-[var(--border)]"
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span
+                className={`w-14 shrink-0 text-xs ${
+                  activeDock === "from"
+                    ? "font-semibold text-[var(--accent)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
                 由
               </span>
               <span
@@ -1080,16 +1293,27 @@ export function QuickEntryForm({
                 }`}
               >
                 {getAccountLabel(fromAccountId)}
+                {activeDock === "from" && (
+                  <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-[var(--accent)] align-middle" />
+                )}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setActiveDock("to")}
               className={`flex w-full items-center py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
-                activeDock === "to" ? "text-[var(--accent)]" : ""
+                activeDock === "to"
+                  ? "border-b-2 border-[var(--accent)] bg-[var(--accent)]/5"
+                  : ""
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span
+                className={`w-14 shrink-0 text-xs ${
+                  activeDock === "to"
+                    ? "font-semibold text-[var(--accent)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
                 至
               </span>
               <span
@@ -1098,6 +1322,9 @@ export function QuickEntryForm({
                 }`}
               >
                 {getAccountLabel(toAccountId)}
+                {activeDock === "to" && (
+                  <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-[var(--accent)] align-middle" />
+                )}
               </span>
             </button>
             <button
@@ -1119,13 +1346,19 @@ export function QuickEntryForm({
             <button
               type="button"
               onClick={() => setActiveDock("category")}
-              className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
+              className={`flex w-full items-center py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
                 activeDock === "category"
-                  ? "border-[var(--accent)]"
-                  : "border-[var(--border)]"
+                  ? "border-b-2 border-[var(--accent)] bg-[var(--accent)]/5"
+                  : "border-b border-[var(--border)]"
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span
+                className={`w-14 shrink-0 text-xs ${
+                  activeDock === "category"
+                    ? "font-semibold text-[var(--accent)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
                 類別
               </span>
               <span
@@ -1134,6 +1367,9 @@ export function QuickEntryForm({
                 }`}
               >
                 {getAccountLabel(selectedCatId)}
+                {activeDock === "category" && (
+                  <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-[var(--accent)] align-middle" />
+                )}
               </span>
             </button>
 
@@ -1143,13 +1379,19 @@ export function QuickEntryForm({
               onClick={() =>
                 setActiveDock(kind === "INCOME" ? "to" : "from")
               }
-              className={`flex w-full items-center border-b py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
+              className={`flex w-full items-center py-2 text-left text-sm transition-colors active:bg-[var(--surface-subtle)] ${
                 activeDock === "from" || activeDock === "to"
-                  ? "border-[var(--accent)]"
-                  : "border-[var(--border)]"
+                  ? "border-b-2 border-[var(--accent)] bg-[var(--accent)]/5"
+                  : "border-b border-[var(--border)]"
               }`}
             >
-              <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              <span
+                className={`w-14 shrink-0 text-xs ${
+                  activeDock === "from" || activeDock === "to"
+                    ? "font-semibold text-[var(--accent)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
                 資產
               </span>
               <span
@@ -1158,24 +1400,92 @@ export function QuickEntryForm({
                 }`}
               >
                 {getAccountLabel(selectedAssetId)}
+                {(activeDock === "from" || activeDock === "to") && (
+                  <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-[var(--accent)] align-middle" />
+                )}
               </span>
             </button>
           </>
         )}
 
         {/* Content & Memo */}
-        <div className="flex items-center border-b border-[var(--border)] py-2">
-          <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
-            內容
-          </span>
-          <input
-            type="text"
-            placeholder="商家或消費內容..."
-            value={description}
-            onFocus={() => setActiveDock("none")}
-            onChange={(e) => setDescription(e.target.value)}
-            className="w-full bg-transparent text-sm font-medium outline-none placeholder:font-normal placeholder:text-[var(--text-secondary)]/50"
-          />
+        <div className="relative border-b border-[var(--border)]">
+          <div className="flex items-center py-2">
+            <span className="w-14 shrink-0 text-xs text-[var(--text-secondary)]">
+              內容
+            </span>
+            <input
+              ref={descInputRef}
+              type="text"
+              placeholder="商家或消費內容..."
+              value={description}
+              onFocus={() => {
+                setActiveDock("none");
+                setShowDescSuggestions(true);
+              }}
+              onBlur={() => {
+                window.setTimeout(() => setShowDescSuggestions(false), 150);
+              }}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                setShowDescSuggestions(true);
+              }}
+              className="w-full bg-transparent pr-7 text-sm font-medium outline-none placeholder:font-normal placeholder:text-[var(--text-secondary)]/50"
+            />
+            {description.length > 0 && (
+              <button
+                type="button"
+                aria-label="清除內容"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setDescription("");
+                  setShowDescSuggestions(true);
+                  descInputRef.current?.focus();
+                }}
+                className="shrink-0 rounded p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {showDescSuggestions &&
+            description.trim().length > 0 &&
+            (() => {
+              const q = description.trim().toLowerCase();
+              const prefixMatches = recentDescriptions.filter(
+                (d) => d.toLowerCase().startsWith(q) && d.toLowerCase() !== q
+              );
+              const subMatches = recentDescriptions.filter(
+                (d) =>
+                  !d.toLowerCase().startsWith(q) &&
+                  d.toLowerCase().includes(q) &&
+                  d.toLowerCase() !== q
+              );
+              const suggestions = [...prefixMatches, ...subMatches].slice(0, 6);
+              if (suggestions.length === 0) return null;
+              return (
+                <div className="mb-2 flex flex-col divide-y divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)]">
+                  {suggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setDescription(sug);
+                        setShowDescSuggestions(false);
+                      }}
+                      className="flex items-center justify-between px-3 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--border)]/40 active:bg-[var(--border)]/60"
+                    >
+                      <span className="truncate">{sug}</span>
+                      <span className="ml-2 shrink-0 text-[10px] text-[var(--text-secondary)]">
+                        帶入
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
         </div>
 
         <div className="flex items-center py-2">
@@ -1195,19 +1505,44 @@ export function QuickEntryForm({
 
       {/* AR Split Option */}
       {kind === "EXPENSE" && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
-          <label className="flex cursor-pointer items-center justify-between text-xs font-medium">
-            <span>轉為應收應付拆帳</span>
-            <input
-              type="checkbox"
-              checked={enableAr}
-              onChange={(e) => {
-                setEnableAr(e.target.checked);
-                if (e.target.checked) setActiveDock("none");
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 transition-colors ${
+            enableAr
+              ? "border-[var(--accent)] bg-[var(--accent)]/5"
+              : "border-[var(--border)] bg-[var(--surface)]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium">應收／應付（代墊或別人先付）</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !enableAr;
+                setEnableAr(next);
+                if (next) {
+                  setActiveDock("none");
+                  const amtNum = Math.round(Number(evaluateCalcExpression(expr) || "0"));
+                  if (amtNum > 0 && arSplits.length === 1 && !arSplits[0]?.amountTwd) {
+                    setArSplits([
+                      {
+                        counterpartyName: arSplits[0]?.counterpartyName ?? "",
+                        amountTwd: String(amtNum),
+                      },
+                    ]);
+                  }
+                }
               }}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-          </label>
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                enableAr
+                  ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                  : "border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)]"
+              }`}
+            >
+              {enableAr ? "已開啟應收付" : "轉為應收應付"}
+            </button>
+          </div>
 
           {enableAr && (
             <div className="mt-2.5 flex flex-col gap-2">
@@ -1386,26 +1721,46 @@ export function QuickEntryForm({
       </div>
 
       {isEditing && editTransactionId && showCopyMenu && (
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2">
+        <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+          <p className="text-[11px] text-[var(--text-secondary)]">選擇複製日期方式</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setCopyDateMode("now")}
+              className={`rounded-lg border py-2 text-xs transition-colors ${
+                copyDateMode === "now"
+                  ? "border-[var(--accent)] bg-[var(--accent)]/10 font-semibold text-[var(--accent)]"
+                  : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)]"
+              }`}
+            >
+              複製為當下日期
+            </button>
+            <button
+              type="button"
+              onClick={() => setCopyDateMode("source")}
+              className={`rounded-lg border py-2 text-xs transition-colors ${
+                copyDateMode === "source"
+                  ? "border-[var(--accent)] bg-[var(--accent)]/10 font-semibold text-[var(--accent)]"
+                  : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)]"
+              }`}
+            >
+              複製為來源日期
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => {
+              try {
+                window.localStorage.setItem("moneylog_copy_date_mode", copyDateMode);
+              } catch {}
               setShowCopyMenu(false);
-              router.push(`/quick?copyFrom=${encodeURIComponent(editTransactionId)}&dateMode=now`);
+              router.push(
+                `/quick?copyFrom=${encodeURIComponent(editTransactionId)}&dateMode=${copyDateMode}`
+              );
             }}
-            className="rounded-lg bg-[var(--surface-subtle)] py-2 text-xs font-semibold text-[var(--text-primary)] active:bg-[var(--border)]/60"
+            className="w-full rounded-lg bg-[var(--accent)] py-2 text-xs font-semibold text-[var(--accent-foreground)] active:opacity-90"
           >
-            複製為當下日期
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowCopyMenu(false);
-              router.push(`/quick?copyFrom=${encodeURIComponent(editTransactionId)}&dateMode=source`);
-            }}
-            className="rounded-lg bg-[var(--surface-subtle)] py-2 text-xs font-semibold text-[var(--text-primary)] active:bg-[var(--border)]/60"
-          >
-            複製為來源日期
+            確定複製
           </button>
         </div>
       )}
