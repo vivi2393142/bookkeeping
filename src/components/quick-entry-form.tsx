@@ -889,6 +889,9 @@ export function QuickEntryForm({
               } catch {}
             }
             if (typeof window !== "undefined") {
+              try {
+                window.localStorage.removeItem("moneylog_swr_v1:receivables");
+              } catch {}
               window.dispatchEvent(new Event("moneylog-tx-synced"));
             }
           })
@@ -1029,6 +1032,9 @@ export function QuickEntryForm({
           })
           .finally(() => {
             if (typeof window !== "undefined") {
+              try {
+                window.localStorage.removeItem("moneylog_swr_v1:receivables");
+              } catch {}
               window.dispatchEvent(new Event("moneylog-tx-synced"));
             }
           });
