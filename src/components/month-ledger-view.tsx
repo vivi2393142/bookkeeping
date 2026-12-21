@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  Loader2,
   Search,
   SlidersHorizontal,
   X,
@@ -101,6 +102,7 @@ export function MonthLedgerView({
   const [reviewCount, setReviewCount] = React.useState(
     () => initialReviewCount ?? 0
   );
+  const [checkingReview, setCheckingReview] = React.useState(false);
   const [syncError, setSyncError] = React.useState<string | null>(null);
   const hasHydratedInitial = React.useRef(Boolean(initialItems));
 
@@ -170,26 +172,31 @@ export function MonthLedgerView({
       if (customTo) params.set("to", customTo);
     }
 
-    const [txRes, sumRes] = await Promise.all([
-      fetch(`/api/v1/transactions?${params.toString()}`),
-      fetch("/api/v1/accounts/summary"),
-    ]);
-    if (txRes.status === 401 || sumRes.status === 401) {
-      setUnauthorized(true);
-      return;
-    }
-    const txData = await txRes.json();
-    const sumData = await sumRes.json();
-    const nextItems = (txData.transactions ?? []) as TxRow[];
-    const nextReview = Number(sumData.needsReviewCount ?? 0);
-    setItems(nextItems);
-    setReviewCount(nextReview);
-    setHasLoaded(true);
-    if (!hasAdvancedFilter) {
-      writeClientCache(`ledger:${month}`, {
-        items: nextItems,
-        needsReviewCount: nextReview,
-      });
+    setCheckingReview(true);
+    try {
+      const [txRes, sumRes] = await Promise.all([
+        fetch(`/api/v1/transactions?${params.toString()}`),
+        fetch("/api/v1/accounts/summary"),
+      ]);
+      if (txRes.status === 401 || sumRes.status === 401) {
+        setUnauthorized(true);
+        return;
+      }
+      const txData = await txRes.json();
+      const sumData = await sumRes.json();
+      const nextItems = (txData.transactions ?? []) as TxRow[];
+      const nextReview = Number(sumData.needsReviewCount ?? 0);
+      setItems(nextItems);
+      setReviewCount(nextReview);
+      setHasLoaded(true);
+      if (!hasAdvancedFilter) {
+        writeClientCache(`ledger:${month}`, {
+          items: nextItems,
+          needsReviewCount: nextReview,
+        });
+      }
+    } finally {
+      setCheckingReview(false);
     }
   }, [
     month,
@@ -221,8 +228,17 @@ export function MonthLedgerView({
     const onSynced = () => {
       void load();
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void load();
+      }
+    };
     window.addEventListener("moneylog-tx-synced", onSynced);
-    return () => window.removeEventListener("moneylog-tx-synced", onSynced);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("moneylog-tx-synced", onSynced);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   React.useEffect(() => {
@@ -271,8 +287,17 @@ export function MonthLedgerView({
       checkSyncError();
       void load();
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void load();
+      }
+    };
     window.addEventListener("moneylog-tx-synced", onSynced);
-    return () => window.removeEventListener("moneylog-tx-synced", onSynced);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("moneylog-tx-synced", onSynced);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   function resetSearchFilters() {
@@ -344,15 +369,27 @@ export function MonthLedgerView({
       title="明細"
       headerRight={
         <div className="flex items-center gap-2">
-          {reviewCount > 0 && (
+          {reviewCount > 0 ? (
             <Link
               href="/review"
               className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-foreground)]"
             >
-              <CheckSquare className="h-3 w-3" />
+              {checkingReview ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <CheckSquare className="h-3 w-3" />
+              )}
               待審核 {reviewCount}
             </Link>
-          )}
+          ) : checkingReview ? (
+            <Link
+              href="/review"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]"
+            >
+              <Loader2 className="h-3 w-3 animate-spin" />
+              待審核…
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={toggleHideAmounts}
