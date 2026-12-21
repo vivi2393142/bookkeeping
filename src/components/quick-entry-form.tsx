@@ -2017,6 +2017,9 @@ export function QuickEntryForm({
                                   setExpandedCatParentId(
                                     isExpanded ? null : parent.id
                                   );
+                                } else if (selectedAssetId) {
+                                  setActiveDock("none");
+                                  descInputRef.current?.focus();
                                 } else {
                                   setActiveDock(kind === "INCOME" ? "to" : "from");
                                 }
@@ -2051,7 +2054,12 @@ export function QuickEntryForm({
                                   onClick={() => {
                                     if (kind === "INCOME") setFromAccountId(sub.id);
                                     else setToAccountId(sub.id);
-                                    setActiveDock(kind === "INCOME" ? "to" : "from");
+                                    if (selectedAssetId) {
+                                      setActiveDock("none");
+                                      descInputRef.current?.focus();
+                                    } else {
+                                      setActiveDock(kind === "INCOME" ? "to" : "from");
+                                    }
                                   }}
                                   className={`flex h-11 items-center justify-center px-1 text-xs transition-colors active:bg-[var(--border)]/60 ${
                                     selectedCatId === sub.id
@@ -2089,8 +2097,11 @@ export function QuickEntryForm({
                           else setToAccountId(acc.id);
                           if (kind === "TRANSFER" && activeDock === "from") {
                             setActiveDock("to");
+                          } else if (kind !== "TRANSFER" && !selectedCatId) {
+                            setActiveDock("category");
                           } else {
                             setActiveDock("none");
+                            descInputRef.current?.focus();
                           }
                         }}
                         className={`flex h-12 items-center justify-center px-1.5 text-xs transition-colors active:bg-[var(--border)]/60 ${
@@ -2161,8 +2172,11 @@ export function QuickEntryForm({
                                           activeDock === "from"
                                         ) {
                                           setActiveDock("to");
+                                        } else if (kind !== "TRANSFER" && !selectedCatId) {
+                                          setActiveDock("category");
                                         } else {
                                           setActiveDock("none");
+                                          descInputRef.current?.focus();
                                         }
                                       }}
                                       className={`flex h-11 items-center justify-center px-1.5 text-xs transition-colors active:bg-[var(--border)]/60 ${
