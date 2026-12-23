@@ -65,30 +65,69 @@ export default function SettingsCategoriesPage() {
     e.preventDefault();
     if (!newName.trim()) return;
     setMsg(null);
-    const res = await fetch("/api/v1/accounts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newName.trim(),
-        type: catType,
-        parentId: selectedParent ? selectedParent.id : null,
-      }),
-    });
-    if (res.ok) {
-      setNewName("");
-      setMsg("已新增類別");
-      load();
+    const trimmedName = newName.trim();
+    const prevRows = rows;
+    const tempRow: CategoryRow = {
+      id: `opt-${Date.now()}`,
+      parentId: selectedParent ? selectedParent.id : null,
+      name: trimmedName,
+      type: catType,
+      isArchived: false,
+    };
+    setRows([...rows, tempRow]);
+    setNewName("");
+    setMsg("已新增類別");
+
+    try {
+      const res = await fetch("/api/v1/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          type: catType,
+          parentId: selectedParent ? selectedParent.id : null,
+        }),
+      });
+      if (!res.ok) {
+        setRows(prevRows);
+        setMsg("新增類別失敗，已還原");
+        return;
+      }
+      try {
+        window.localStorage.removeItem("moneylog_swr_v1:all_accounts");
+      } catch {}
+      void load();
+    } catch {
+      setRows(prevRows);
+      setMsg("網路錯誤，新增類別已還原");
     }
   }
 
   async function handleDelete(item: CategoryRow) {
     setMsg(null);
-    const res = await fetch(`/api/v1/accounts/${item.id}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
-    setMsg(data.message ?? (data.deleted ? "已刪除類別" : "已封存類別"));
-    load();
+    const prevRows = rows;
+    setRows(rows.filter((r) => r.id !== item.id));
+    setMsg(`已刪除「${item.name}」`);
+
+    try {
+      const res = await fetch(`/api/v1/accounts/${item.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRows(prevRows);
+        setMsg(data.error ?? "無法刪除類別，已還原");
+        return;
+      }
+      setMsg(data.message ?? (data.deleted ? "已刪除類別" : "已封存類別"));
+      try {
+        window.localStorage.removeItem("moneylog_swr_v1:all_accounts");
+      } catch {}
+      void load();
+    } catch {
+      setRows(prevRows);
+      setMsg("網路錯誤，刪除類別已還原");
+    }
   }
 
   async function persistVisibleOrder(nextVisible: CategoryRow[]) {

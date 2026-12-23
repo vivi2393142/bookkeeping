@@ -240,103 +240,191 @@ export function AccountsManager({
     const opening = newOpeningBalance.trim()
       ? Math.round(Number(newOpeningBalance))
       : undefined;
+    const trimmedName = newName.trim();
+    const ccConfig =
+      opt.value === "CREDIT_CARD"
+        ? {
+            creditLimit: Math.max(0, Math.round(Number(newLimit) || 0)),
+            statementClosingDay: Math.min(
+              31,
+              Math.max(1, Math.round(Number(newClosingDay) || 27))
+            ),
+            paymentDueDay: Math.min(
+              31,
+              Math.max(1, Math.round(Number(newDueDay) || 13))
+            ),
+            autoDebitAccountId: newAutoDebitAcc || null,
+            autoDebitEnabled: newAutoDebitOn,
+          }
+        : undefined;
 
-    const res = await fetch("/api/v1/accounts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newName.trim(),
-        type: opt.type,
-        subtype: opt.value,
-        currency: newCurrency,
-        includeInTotal: newInclude,
-        openingBalance:
-          opening !== undefined && Number.isFinite(opening) ? opening : undefined,
-        creditCardConfig:
-          opt.value === "CREDIT_CARD"
-            ? {
-                creditLimit: Math.max(0, Math.round(Number(newLimit) || 0)),
-                statementClosingDay: Math.min(
-                  31,
-                  Math.max(1, Math.round(Number(newClosingDay) || 27))
-                ),
-                paymentDueDay: Math.min(
-                  31,
-                  Math.max(1, Math.round(Number(newDueDay) || 13))
-                ),
-                autoDebitAccountId: newAutoDebitAcc || null,
-                autoDebitEnabled: newAutoDebitOn,
-              }
-            : undefined,
-      }),
-    });
-    if (res.ok) {
-      setShowAdd(false);
-      setNewName("");
-      setNewOpeningBalance("");
-      setNewInclude(true);
-      setMessage("已新增帳戶");
-      load();
+    const prevAccounts = allAccounts;
+    const tempRow: AccountRow = {
+      id: `opt-${Date.now()}`,
+      name: trimmedName,
+      type: opt.type,
+      subtype: opt.value,
+      currency: newCurrency,
+      includeInTotal: newInclude,
+      isArchived: false,
+      balanceTwd: opening !== undefined && Number.isFinite(opening) ? opening : 0,
+      creditCardConfig: ccConfig ?? null,
+      cycleSummary: null,
+    };
+    const nextList = [...allAccounts, tempRow];
+    setAllAccounts(nextList);
+    writeClientCache("accounts", nextList);
+    setShowAdd(false);
+    setNewName("");
+    setNewOpeningBalance("");
+    setNewInclude(true);
+    setMessage("已新增帳戶");
+
+    try {
+      const res = await fetch("/api/v1/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          type: opt.type,
+          subtype: opt.value,
+          currency: newCurrency,
+          includeInTotal: newInclude,
+          openingBalance:
+            opening !== undefined && Number.isFinite(opening) ? opening : undefined,
+          creditCardConfig: ccConfig,
+        }),
+      });
+      if (!res.ok) {
+        setAllAccounts(prevAccounts);
+        writeClientCache("accounts", prevAccounts);
+        setMessage("新增帳戶失敗，已還原");
+        return;
+      }
+      void load();
+    } catch {
+      setAllAccounts(prevAccounts);
+      writeClientCache("accounts", prevAccounts);
+      setMessage("網路錯誤，新增帳戶已還原");
     }
   }
 
   async function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
     if (!editing || !editName.trim()) return;
-    const res = await fetch(`/api/v1/accounts/${editing.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: editName.trim(),
-        includeInTotal: editInclude,
-        creditCardConfig:
-          editing.subtype === "CREDIT_CARD"
-            ? {
-                creditLimit: Math.max(0, Math.round(Number(editLimit) || 0)),
-                statementClosingDay: Math.min(
-                  31,
-                  Math.max(1, Math.round(Number(editClosingDay) || 27))
-                ),
-                paymentDueDay: Math.min(
-                  31,
-                  Math.max(1, Math.round(Number(editDueDay) || 13))
-                ),
-                autoDebitAccountId: editAutoDebitAcc || null,
-                autoDebitEnabled: editAutoDebitOn,
-              }
-            : undefined,
-      }),
-    });
-    if (res.ok) {
-      setEditing(null);
-      setMessage("已更新帳戶");
-      load();
+    const targetId = editing.id;
+    const trimmedName = editName.trim();
+    const ccConfig =
+      editing.subtype === "CREDIT_CARD"
+        ? {
+            creditLimit: Math.max(0, Math.round(Number(editLimit) || 0)),
+            statementClosingDay: Math.min(
+              31,
+              Math.max(1, Math.round(Number(editClosingDay) || 27))
+            ),
+            paymentDueDay: Math.min(
+              31,
+              Math.max(1, Math.round(Number(editDueDay) || 13))
+            ),
+            autoDebitAccountId: editAutoDebitAcc || null,
+            autoDebitEnabled: editAutoDebitOn,
+          }
+        : undefined;
+
+    const prevAccounts = allAccounts;
+    const nextList = allAccounts.map((a) =>
+      a.id === targetId
+        ? {
+            ...a,
+            name: trimmedName,
+            includeInTotal: editInclude,
+            ...(ccConfig ? { creditCardConfig: ccConfig } : {}),
+          }
+        : a
+    );
+    setAllAccounts(nextList);
+    writeClientCache("accounts", nextList);
+    setEditing(null);
+    setMessage("已更新帳戶");
+
+    try {
+      const res = await fetch(`/api/v1/accounts/${targetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          includeInTotal: editInclude,
+          creditCardConfig: ccConfig,
+        }),
+      });
+      if (!res.ok) {
+        setAllAccounts(prevAccounts);
+        writeClientCache("accounts", prevAccounts);
+        setMessage("更新帳戶失敗，已還原");
+        return;
+      }
+      void load();
+    } catch {
+      setAllAccounts(prevAccounts);
+      writeClientCache("accounts", prevAccounts);
+      setMessage("網路錯誤，更新帳戶已還原");
     }
   }
 
   async function handleDelete(acc: AccountRow) {
-    const res = await fetch(`/api/v1/accounts/${acc.id}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
+    const prevAccounts = allAccounts;
+    const nextList = allAccounts.filter((a) => a.id !== acc.id);
+    setAllAccounts(nextList);
+    writeClientCache("accounts", nextList);
     setEditing(null);
-    if (!res.ok) {
-      setMessage(data.error ?? "無法刪除帳戶");
-      return;
+    setMessage(`已刪除「${acc.name}」`);
+
+    try {
+      const res = await fetch(`/api/v1/accounts/${acc.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAllAccounts(prevAccounts);
+        writeClientCache("accounts", prevAccounts);
+        setMessage(data.error ?? "無法刪除帳戶，已還原");
+        return;
+      }
+      setMessage(data.message ?? (data.deleted ? "已刪除帳戶" : "已封存帳戶"));
+      void load();
+    } catch {
+      setAllAccounts(prevAccounts);
+      writeClientCache("accounts", prevAccounts);
+      setMessage("網路錯誤，刪除帳戶已還原");
     }
-    setMessage(data.message ?? (data.deleted ? "已刪除帳戶" : "已封存帳戶"));
-    load();
   }
 
   async function handleRestore(acc: AccountRow) {
-    const res = await fetch(`/api/v1/accounts/${acc.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isArchived: false }),
-    });
-    if (res.ok) {
-      setMessage(`已恢復帳戶「${acc.name}」`);
-      load();
+    const prevAccounts = allAccounts;
+    const nextList = allAccounts.map((a) =>
+      a.id === acc.id ? { ...a, isArchived: false } : a
+    );
+    setAllAccounts(nextList);
+    writeClientCache("accounts", nextList);
+    setMessage(`已恢復帳戶「${acc.name}」`);
+
+    try {
+      const res = await fetch(`/api/v1/accounts/${acc.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isArchived: false }),
+      });
+      if (!res.ok) {
+        setAllAccounts(prevAccounts);
+        writeClientCache("accounts", prevAccounts);
+        setMessage("恢復帳戶失敗，已還原");
+        return;
+      }
+      void load();
+    } catch {
+      setAllAccounts(prevAccounts);
+      writeClientCache("accounts", prevAccounts);
+      setMessage("網路錯誤，恢復帳戶已還原");
     }
   }
 

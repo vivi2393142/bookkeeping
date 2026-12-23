@@ -175,26 +175,68 @@ export function ReceivablesView({
   async function settleSelected() {
     if (selectedIds.size === 0 || !targetAccountId) return;
     setMessage(null);
-    const res = await fetch("/api/v1/receivables", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        arIds: Array.from(selectedIds),
-        targetAccountId,
-        direction: tab,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setMessage(data.error ?? "結清失敗");
-      return;
-    }
+    const idsToSettle = new Set(selectedIds);
+    const settleCount = idsToSettle.size;
+    const settleTotal = selectedTotal;
+    const prevRawGroups = rawGroups;
+    const setActiveGroups = tab === "RECEIVABLE" ? setArGroups : setApGroups;
+    const nextGroups = rawGroups
+      .map((g) => {
+        const remaining = g.items.filter((i) => !idsToSettle.has(i.arRecordId));
+        if (remaining.length === 0) return null;
+        return {
+          ...g,
+          items: remaining,
+          totalOpenAmount: remaining.reduce((s, i) => s + i.originalAmount, 0),
+        };
+      })
+      .filter((g): g is ArGroupDTO => g !== null);
+
+    setActiveGroups(nextGroups);
     setSelectedIds(new Set());
     setMessage(
-      `已${tab === "PAYABLE" ? "還款" : "收款"}結清 ${data.settledCount} 筆，共 ${data.totalAmount.toLocaleString()} 元`
+      `已${tab === "PAYABLE" ? "還款" : "收款"}結清 ${settleCount} 筆，共 ${settleTotal.toLocaleString()} 元`
     );
-    load();
-    router.refresh();
+    const cached = readClientCache<{
+      receivableGroups?: ArGroupDTO[];
+      payableGroups?: ArGroupDTO[];
+      accounts?: AccountOption[];
+    }>("receivables");
+    if (cached) {
+      writeClientCache("receivables", {
+        ...cached,
+        ...(tab === "RECEIVABLE"
+          ? { receivableGroups: nextGroups }
+          : { payableGroups: nextGroups }),
+      });
+    }
+
+    try {
+      const res = await fetch("/api/v1/receivables", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          arIds: Array.from(idsToSettle),
+          targetAccountId,
+          direction: tab,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActiveGroups(prevRawGroups);
+        setSelectedIds(idsToSettle);
+        if (cached) writeClientCache("receivables", cached);
+        setMessage(data.error ?? "結清失敗，已還原");
+        return;
+      }
+      void load();
+      router.refresh();
+    } catch {
+      setActiveGroups(prevRawGroups);
+      setSelectedIds(idsToSettle);
+      if (cached) writeClientCache("receivables", cached);
+      setMessage("網路錯誤，結清失敗已還原");
+    }
   }
 
   return (
