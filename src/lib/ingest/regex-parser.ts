@@ -30,7 +30,8 @@ export interface IngestRuleRecord {
 export interface ParsedNotification {
   normalizedText: string;
   merchant: string;
-  amountMinor: number;
+  merchantExtracted: boolean;
+  amountMinor: number | null;
   currency: string;
   accountHint: string | null;
   matchedRuleId: string | null;
@@ -67,6 +68,12 @@ const BANK_PATTERNS: Array<{
     merchantGroup: 1,
     amountGroup: 2,
   },
+  // e.g. 台新信用卡於 PX_MART_123 消費新台幣 250 元
+  {
+    regex: /於\s*([^\s].+?)\s*消費\s*(?:新台幣|NT\$?|TWD)?\s*([\d,]+(?:\.\d+)?)\s*元?/i,
+    merchantGroup: 1,
+    amountGroup: 2,
+  },
   // e.g. [玉山銀行] 您於 10/24 14:32 在 台灣大車隊 消費 NT$ 285
   {
     regex: /在\s*(.+?)\s*消費\s*(?:NT\$?|新台幣|TWD)?\s*([\d,]+(?:\.\d+)?)/i,
@@ -93,13 +100,15 @@ const BANK_PATTERNS: Array<{
  */
 export function parseNotificationDeterministic(
   req: IngestRequest,
-  customRules?: IngestRuleRecord[]
+  customRules?: IngestRuleRecord[],
+  options?: { allowMissingAmount?: boolean }
 ): ParsedNotification {
   const normalizedText = normalizeNotificationText(req.raw_text);
   const currency = (req.currency_hint || "TWD").toUpperCase();
 
   let amountMinor = req.amount_minor ?? null;
   let merchant = req.merchant_hint?.trim() ?? null;
+  let merchantExtracted = Boolean(merchant);
   let accountHint = req.account_hint?.trim() || null;
   let matchedRuleId: string | null = null;
   let matchedRuleName: string | null = null;
@@ -129,6 +138,7 @@ export function parseNotificationDeterministic(
       }
       if (!merchant && rule.merchantGroup && rule.merchantGroup > 0 && match[rule.merchantGroup]) {
         merchant = match[rule.merchantGroup]!.trim();
+        merchantExtracted = true;
       }
       if (!accountHint && rule.accountGroup && rule.accountGroup > 0 && match[rule.accountGroup]) {
         accountHint = match[rule.accountGroup]!.trim();
@@ -150,6 +160,7 @@ export function parseNotificationDeterministic(
 
       if (!merchant && match[pat.merchantGroup]) {
         merchant = match[pat.merchantGroup]!.trim();
+        merchantExtracted = true;
       }
       if (amountMinor === null && match[pat.amountGroup]) {
         amountMinor = parseDecimalToMinor(match[pat.amountGroup]!, currency);
@@ -169,14 +180,14 @@ export function parseNotificationDeterministic(
     }
   }
 
-  if (amountMinor === null || amountMinor < 0) {
+  if (!options?.allowMissingAmount && (amountMinor === null || amountMinor < 0)) {
     throw new Error(
       `無法從通知解析有效金額: "${normalizedText}"`
     );
   }
 
   if (!merchant) {
-    merchant = normalizedText.slice(0, 32);
+    merchant = options?.allowMissingAmount ? "" : normalizedText.slice(0, 32);
   }
 
   // Infer account hint from text if caller didn't pass one
@@ -191,6 +202,7 @@ export function parseNotificationDeterministic(
   return {
     normalizedText,
     merchant,
+    merchantExtracted,
     amountMinor,
     currency,
     accountHint,

@@ -18,6 +18,7 @@ import {
   parseNotificationDeterministic,
   type IngestRequest,
 } from "./regex-parser";
+import { resolveShortTitle } from "./title-resolver";
 
 const WALLET_SOURCES = new Set([
   "apple_pay",
@@ -76,7 +77,9 @@ export async function processIngestRequest(
     .select()
     .from(ingestRules)
     .orderBy(asc(ingestRules.priority));
-  const parsed = parseNotificationDeterministic(req, customRules);
+  const parsed = parseNotificationDeterministic(req, customRules, {
+    allowMissingAmount: true,
+  });
   if (parsed.amountMinor === 0) {
     return {
       status: "IGNORED_ZERO_AMOUNT",
@@ -87,6 +90,19 @@ export async function processIngestRequest(
       reasoning: "金額為 0 元（如進站通知），已自動略過不記帳",
     };
   }
+  const amountMissing = parsed.amountMinor === null || parsed.amountMinor < 0;
+  const effectiveAmount = amountMissing ? 0 : parsed.amountMinor!;
+
+  const titleResolved = await resolveShortTitle(
+    {
+      merchant: parsed.merchant,
+      merchantExtracted: parsed.merchantExtracted,
+      rawText: req.raw_text,
+    },
+    database
+  );
+  const shortTitle = titleResolved.shortTitle;
+
   const timestampIso = req.timestamp
     ? new Date(req.timestamp).toISOString()
     : new Date().toISOString();
@@ -97,7 +113,7 @@ export async function processIngestRequest(
     computeExactDedupHash(
       req.source,
       parsed.normalizedText,
-      parsed.amountMinor,
+      effectiveAmount,
       timestampIso
     );
 
@@ -181,14 +197,16 @@ export async function processIngestRequest(
       and(
         gte(transactions.postedAt, windowStartIso),
         lte(transactions.postedAt, windowEndIso),
-        eq(journalEntries.baseAmountMinor, -parsed.amountMinor),
+        eq(journalEntries.baseAmountMinor, -effectiveAmount),
         ne(transactions.source, "IMPORT_XLSX")
       )
     );
 
   // Filter candidates that came from a different ingest channel
   const normalizedReqSource = req.source.trim().toLowerCase();
-  const crossChannelCandidates = candidateRows.filter((row) => {
+  const crossChannelCandidates = amountMissing
+    ? []
+    : candidateRows.filter((row) => {
     if (!row.rawPayload) return false;
     try {
       const payload = JSON.parse(row.rawPayload) as { source?: string };
@@ -214,7 +232,7 @@ export async function processIngestRequest(
         await tx
           .update(transactions)
           .set({
-            description: parsed.merchant,
+            description: shortTitle,
             rawPayload: JSON.stringify({
               ...existingPayload,
               merged_wallet: { source: req.source, raw_text: req.raw_text },
@@ -259,13 +277,18 @@ export async function processIngestRequest(
     };
   }
 
-  // Classify category (Rules first -> Gemini Flash-Lite second)
+  // Classify category (User Learned Rules > Built-in Regex > LLM)
   const classification = await classifyTransactionCategory(
-    parsed.merchant,
+    shortTitle,
     parsed.normalizedText,
     expenseCategories,
-    database
+    database,
+    req.source,
+    parsed.merchant
   );
+
+  const finalDescription =
+    classification.overrideDescription?.trim() || shortTitle;
 
   const debitAccountId = classification.expenseAccountId ?? fallbackExpense.id;
   const creditAccountId =
@@ -273,23 +296,32 @@ export async function processIngestRequest(
 
   const hasMultipleCandidates = crossChannelCandidates.length >= 2;
   const needsReview =
+    amountMissing ||
     hasMultipleCandidates ||
+    classification.hasConflict ||
     classification.needsReview ||
-    !matchedPaymentAccount;
+    (!matchedPaymentAccount && !classification.creditAccountId);
 
   const status = needsReview ? "NEEDS_REVIEW" : "POSTED";
-  const reasoning = hasMultipleCandidates
-    ? "偵測到多筆同金額交易，請確認是否為重複或獨立消費"
-    : !matchedPaymentAccount
-      ? `${classification.reasoning}（未明確比對到扣款帳戶，請確認付款帳戶）`
-      : classification.reasoning;
+  const reasoning = amountMissing
+    ? "無法從通知抓到金額，請人工補填金額"
+    : hasMultipleCandidates
+      ? "偵測到多筆同金額交易，請確認是否為重複或獨立消費"
+      : classification.hasConflict
+        ? classification.reasoning
+        : !matchedPaymentAccount && !classification.creditAccountId
+          ? `${classification.reasoning}（未明確比對到扣款帳戶，請確認付款帳戶）`
+          : classification.reasoning;
 
   const rawPayloadObj = {
     source: req.source,
     raw_text: req.raw_text,
+    parsed_merchant: parsed.merchant || shortTitle,
     account_hint: req.account_hint ?? parsed.accountHint,
     confidence_score: classification.confidenceScore,
     reasoning,
+    matched_user_rule_id: classification.matchedUserRuleId,
+    title_from_llm_cache: titleResolved.usedCache,
     possible_duplicate_of: hasMultipleCandidates
       ? crossChannelCandidates.map((c) => c.txId)
       : null,
@@ -298,24 +330,24 @@ export async function processIngestRequest(
   const created = await recordTransaction(
     {
       postedAt: timestampIso,
-      description: parsed.merchant,
+      description: finalDescription,
       status,
       source: "IOS_SHORTCUT",
       rawPayload: JSON.stringify(rawPayloadObj),
       entries: [
         {
           accountId: debitAccountId,
-          amount: parsed.amountMinor,
+          amount: effectiveAmount,
           currency: parsed.currency,
           exchangeRateScaled: FX_RATE_SCALE,
-          baseAmountMinor: parsed.amountMinor,
+          baseAmountMinor: effectiveAmount,
         },
         {
           accountId: creditAccountId,
-          amount: -parsed.amountMinor,
+          amount: -effectiveAmount,
           currency: parsed.currency,
           exchangeRateScaled: FX_RATE_SCALE,
-          baseAmountMinor: -parsed.amountMinor,
+          baseAmountMinor: -effectiveAmount,
         },
       ],
     },
@@ -339,8 +371,8 @@ export async function processIngestRequest(
       ? crossChannelCandidates.map((c) => c.txId)
       : null,
     parsed_data: {
-      merchant: parsed.merchant,
-      amount_minor: parsed.amountMinor,
+      merchant: finalDescription,
+      amount_minor: effectiveAmount,
       currency: parsed.currency,
       category: classification.categoryLabel,
       debit_account_id: debitAccountId,

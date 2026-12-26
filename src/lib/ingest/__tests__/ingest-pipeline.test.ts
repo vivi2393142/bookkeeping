@@ -4,6 +4,7 @@ import path from "node:path";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "@/lib/db/schema";
 import { parseNotificationDeterministic } from "../regex-parser";
@@ -161,5 +162,128 @@ describe("Ingest Regex & Dedup Pipeline", () => {
     );
     expect(zeroEntry.status).toBe("IGNORED_ZERO_AMOUNT");
     expect(zeroEntry.transaction_id).toBeNull();
+  });
+
+  it("applies learned rule (title, category, hitCount) on 2nd ingest and falls back after rule deletion", async () => {
+    const first = await processIngestRequest(
+      {
+        raw_text: "台新信用卡於 PX_MART_123 消費新台幣 250 元",
+        source: "richart",
+        account_hint: "台新@GoGo",
+        currency_hint: "TWD",
+        timestamp: "2026-12-26T10:00:00Z",
+      },
+      db
+    );
+    expect(first.parsed_data?.merchant).toBe("PX_MART_123");
+    const txRow1 = await db
+      .select()
+      .from(schema.transactions)
+      .where(eq(schema.transactions.id, first.transaction_id!))
+      .limit(1);
+    expect(JSON.parse(txRow1[0]!.rawPayload!).raw_text).toContain("PX_MART_123");
+
+    // User edits & learns: "以後同商家都這樣"
+    await db.insert(schema.merchantRules).values({
+      id: "learned-px",
+      matchPattern: "PX_MART_123",
+      matchType: "EXACT",
+      sourcePattern: "richart",
+      overrideDescription: "全聯",
+      txKind: "EXPENSE",
+      debitAccountId: "exp-food",
+      creditAccountId: "acc-gogo",
+      priority: 50,
+      isEnabled: true,
+      origin: "LEARNED",
+    });
+
+    const second = await processIngestRequest(
+      {
+        raw_text: "台新信用卡於 PX_MART_123 消費新台幣 320 元",
+        source: "richart",
+        currency_hint: "TWD",
+        timestamp: "2026-12-26T11:00:00Z",
+      },
+      db
+    );
+    expect(second.status).toBe("POSTED");
+    expect(second.parsed_data?.merchant).toBe("全聯");
+    expect(second.parsed_data?.debit_account_id).toBe("exp-food");
+    expect(second.parsed_data?.credit_account_id).toBe("acc-gogo");
+
+    const ruleAfterHit = await db
+      .select()
+      .from(schema.merchantRules)
+      .where(eq(schema.merchantRules.id, "learned-px"))
+      .limit(1);
+    expect(ruleAfterHit[0]!.hitCount).toBe(1);
+
+    // Delete learned rule -> 3rd ingest falls back to original parsing
+    await db
+      .delete(schema.merchantRules)
+      .where(eq(schema.merchantRules.id, "learned-px"));
+
+    const third = await processIngestRequest(
+      {
+        raw_text: "台新信用卡於 PX_MART_123 消費新台幣 180 元",
+        source: "richart",
+        account_hint: "台新@GoGo",
+        currency_hint: "TWD",
+        timestamp: "2026-12-26T12:00:00Z",
+      },
+      db
+    );
+    expect(third.parsed_data?.merchant).toBe("PX_MART_123");
+    expect(third.status).toBe("NEEDS_REVIEW");
+  });
+
+  it("sends conflicting learned rules and missing-amount notifications to NEEDS_REVIEW", async () => {
+    await db.insert(schema.merchantRules).values([
+      {
+        id: "conflict-1",
+        matchPattern: "星巴克",
+        matchType: "EXACT",
+        sourcePattern: "*",
+        debitAccountId: "exp-food",
+        priority: 50,
+        isEnabled: true,
+      },
+      {
+        id: "conflict-2",
+        matchPattern: "星巴克",
+        matchType: "EXACT",
+        sourcePattern: "*",
+        debitAccountId: "exp-other",
+        priority: 50,
+        isEnabled: true,
+      },
+    ]);
+
+    const conflictRes = await processIngestRequest(
+      {
+        raw_text: "台新信用卡於 星巴克 消費新台幣 150 元",
+        source: "richart",
+        account_hint: "台新@GoGo",
+        currency_hint: "TWD",
+        timestamp: "2026-12-26T13:00:00Z",
+      },
+      db
+    );
+    expect(conflictRes.status).toBe("NEEDS_REVIEW");
+    expect(conflictRes.reasoning).toContain("衝突");
+
+    const missingAmtRes = await processIngestRequest(
+      {
+        raw_text: "標題：台新銀行 內文：您有一筆新的消費通知",
+        source: "richart",
+        currency_hint: "TWD",
+        timestamp: "2026-12-26T14:00:00Z",
+      },
+      db
+    );
+    expect(missingAmtRes.status).toBe("NEEDS_REVIEW");
+    expect(missingAmtRes.parsed_data?.amount_minor).toBe(0);
+    expect(missingAmtRes.parsed_data?.merchant).not.toContain("標題：");
   });
 });

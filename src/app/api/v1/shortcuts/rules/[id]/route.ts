@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { ingestRules, MATCH_TYPES, merchantRules } from "@/lib/db/schema";
+import { ingestRules, MATCH_TYPES, merchantRules, RULE_TX_KINDS } from "@/lib/db/schema";
 
 const PatchIngestRuleSchema = z.object({
   kind: z.literal("ingest").optional(),
@@ -22,9 +22,13 @@ const PatchMerchantRuleSchema = z.object({
   kind: z.literal("merchant"),
   matchPattern: z.string().trim().min(1).optional(),
   matchType: z.enum(MATCH_TYPES).optional(),
+  sourcePattern: z.string().trim().min(1).optional(),
+  overrideDescription: z.string().trim().nullable().optional(),
+  txKind: z.enum(RULE_TX_KINDS).optional(),
   debitAccountId: z.string().min(1).optional(),
   creditAccountId: z.string().nullable().optional(),
   priority: z.number().int().min(1).max(9999).optional(),
+  isEnabled: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -48,9 +52,15 @@ export async function PATCH(
         .set({
           ...(parsed.matchPattern !== undefined && { matchPattern: parsed.matchPattern }),
           ...(parsed.matchType !== undefined && { matchType: parsed.matchType }),
+          ...(parsed.sourcePattern !== undefined && { sourcePattern: parsed.sourcePattern }),
+          ...(parsed.overrideDescription !== undefined && {
+            overrideDescription: parsed.overrideDescription,
+          }),
+          ...(parsed.txKind !== undefined && { txKind: parsed.txKind }),
           ...(parsed.debitAccountId !== undefined && { debitAccountId: parsed.debitAccountId }),
           ...(parsed.creditAccountId !== undefined && { creditAccountId: parsed.creditAccountId }),
           ...(parsed.priority !== undefined && { priority: parsed.priority }),
+          ...(parsed.isEnabled !== undefined && { isEnabled: parsed.isEnabled }),
         })
         .where(eq(merchantRules.id, id));
       return NextResponse.json({ ok: true });

@@ -1,7 +1,8 @@
-import { asc } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { getEnv } from "@/env";
 import { db as defaultDb, type Database } from "@/lib/db";
 import { merchantRules } from "@/lib/db/schema";
+import { doesSourceMatchRule } from "./regex-parser";
 
 const ECOMMERCE_VAGUE_KEYWORDS = [
   "蝦皮",
@@ -20,6 +21,10 @@ export interface ClassificationResult {
   expenseAccountId: string | null;
   categoryLabel: string | null;
   creditAccountId: string | null;
+  overrideDescription: string | null;
+  txKind: "EXPENSE" | "INCOME" | "TRANSFER";
+  matchedUserRuleId: string | null;
+  hasConflict: boolean;
   confidenceScore: number;
   reasoning: string;
   needsReview: boolean;
@@ -41,21 +46,31 @@ export async function classifyTransactionCategory(
   merchant: string,
   rawText: string,
   categories: ExpenseCategoryOption[],
-  database: Database = defaultDb
+  database: Database = defaultDb,
+  source = "*",
+  rawMerchant = ""
 ): Promise<ClassificationResult> {
-  // 1. Deterministic merchant_rules match
-  const rules = await database
+  // 1. Deterministic enabled user/merchant rules match (User Rules > Built-in Regex > LLM)
+  const allRules = await database
     .select()
     .from(merchantRules)
     .orderBy(asc(merchantRules.priority));
 
-  const target = `${merchant} ${rawText}`;
-  for (const rule of rules) {
+  const activeRules = allRules.filter(
+    (r) => r.isEnabled && doesSourceMatchRule(source, r.sourcePattern ?? "*")
+  );
+
+  const target = `${merchant} ${rawMerchant} ${rawText}`.trim();
+  const matchedRules: typeof activeRules = [];
+
+  for (const rule of activeRules) {
     let matched = false;
     if (rule.matchType === "EXACT") {
+      const pat = rule.matchPattern.toLowerCase();
       matched =
-        merchant.toLowerCase() === rule.matchPattern.toLowerCase() ||
-        target.toLowerCase().includes(rule.matchPattern.toLowerCase());
+        merchant.toLowerCase() === pat ||
+        (rawMerchant ? rawMerchant.toLowerCase() === pat : false) ||
+        target.toLowerCase().includes(pat);
     } else {
       try {
         matched = new RegExp(rule.matchPattern, "i").test(target);
@@ -63,18 +78,61 @@ export async function classifyTransactionCategory(
         matched = false;
       }
     }
+    if (matched) matchedRules.push(rule);
+  }
 
-    if (matched) {
-      const cat = categories.find((c) => c.id === rule.debitAccountId);
+  if (matchedRules.length > 0) {
+    const topPriority = matchedRules[0]!.priority;
+    const topTier = matchedRules.filter((r) => r.priority === topPriority);
+    const signatures = new Set(
+      topTier.map(
+        (r) =>
+          `${r.debitAccountId}|${r.creditAccountId ?? ""}|${r.txKind ?? "EXPENSE"}|${r.overrideDescription ?? ""}`
+      )
+    );
+    if (signatures.size > 1) {
       return {
-        expenseAccountId: rule.debitAccountId,
-        categoryLabel: cat ? (cat.parentName ? `${cat.parentName}/${cat.name}` : cat.name) : null,
-        creditAccountId: rule.creditAccountId ?? null,
-        confidenceScore: 1.0,
-        reasoning: `命中商家記憶規則「${rule.matchPattern}」`,
-        needsReview: false,
+        expenseAccountId: null,
+        categoryLabel: null,
+        creditAccountId: null,
+        overrideDescription: null,
+        txKind: "EXPENSE",
+        matchedUserRuleId: null,
+        hasConflict: true,
+        confidenceScore: 0.3,
+        reasoning: `命中多條衝突的已學習規則（${topTier.map((r) => r.matchPattern).join("、")}），轉入待審核`,
+        needsReview: true,
       };
     }
+
+    const winner = topTier[0]!;
+    try {
+      await database
+        .update(merchantRules)
+        .set({
+          hitCount: sql`${merchantRules.hitCount} + 1`,
+          lastHitAt: new Date().toISOString(),
+        })
+        .where(eq(merchantRules.id, winner.id));
+    } catch {}
+
+    const cat = categories.find((c) => c.id === winner.debitAccountId);
+    return {
+      expenseAccountId: winner.debitAccountId,
+      categoryLabel: cat
+        ? cat.parentName
+          ? `${cat.parentName}/${cat.name}`
+          : cat.name
+        : null,
+      creditAccountId: winner.creditAccountId ?? null,
+      overrideDescription: winner.overrideDescription ?? null,
+      txKind: (winner.txKind as "EXPENSE" | "INCOME" | "TRANSFER") ?? "EXPENSE",
+      matchedUserRuleId: winner.id,
+      hasConflict: false,
+      confidenceScore: 1.0,
+      reasoning: `命中已學習規則「${winner.matchPattern}」`,
+      needsReview: false,
+    };
   }
 
   // 2. E-commerce / vague hypermarket guard (fail-safe to NEEDS_REVIEW)
@@ -87,6 +145,10 @@ export async function classifyTransactionCategory(
       expenseAccountId: null,
       categoryLabel: null,
       creditAccountId: null,
+      overrideDescription: null,
+      txKind: "EXPENSE",
+      matchedUserRuleId: null,
+      hasConflict: false,
       confidenceScore: 0.4,
       reasoning: `偵測到綜合電商或賣場（${vagueHit}），需人工確認實際消費科目`,
       needsReview: true,
@@ -100,6 +162,10 @@ export async function classifyTransactionCategory(
       expenseAccountId: null,
       categoryLabel: null,
       creditAccountId: null,
+      overrideDescription: null,
+      txKind: "EXPENSE",
+      matchedUserRuleId: null,
+      hasConflict: false,
       confidenceScore: 0.5,
       reasoning: env.GEMINI_API_KEY
         ? "無可用費用科目，轉入待審核"
@@ -170,6 +236,10 @@ export async function classifyTransactionCategory(
           : matchedCat.name
         : null,
       creditAccountId: null,
+      overrideDescription: null,
+      txKind: "EXPENSE",
+      matchedUserRuleId: null,
+      hasConflict: false,
       confidenceScore: confidence,
       reasoning: parsed.reasoning ?? "Gemini 2.5 Flash-Lite 分類推論",
       needsReview,
@@ -179,6 +249,10 @@ export async function classifyTransactionCategory(
       expenseAccountId: null,
       categoryLabel: null,
       creditAccountId: null,
+      overrideDescription: null,
+      txKind: "EXPENSE",
+      matchedUserRuleId: null,
+      hasConflict: false,
       confidenceScore: 0.3,
       reasoning: `LLM 分類失敗（${err instanceof Error ? err.message : "unknown"}），轉入待審核`,
       needsReview: true,

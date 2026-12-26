@@ -30,9 +30,16 @@ interface MerchantRule {
   id: string;
   matchPattern: string;
   matchType: "EXACT" | "REGEX";
+  sourcePattern?: string;
+  overrideDescription?: string | null;
+  txKind?: "EXPENSE" | "INCOME" | "TRANSFER";
   debitAccountId: string;
   creditAccountId: string | null;
   priority: number;
+  isEnabled?: boolean;
+  hitCount?: number;
+  lastHitAt?: string | null;
+  origin?: string;
 }
 
 interface AccountOption {
@@ -72,6 +79,7 @@ export default function SettingsShortcutsPage() {
   const [merchantRules, setMerchantRules] = React.useState<MerchantRule[]>([]);
   const [paymentAccounts, setPaymentAccounts] = React.useState<AccountOption[]>([]);
   const [expenseAccounts, setExpenseAccounts] = React.useState<AccountOption[]>([]);
+  const [incomeAccounts, setIncomeAccounts] = React.useState<AccountOption[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [statusMsg, setStatusMsg] = React.useState<string | null>(null);
   const [errMsg, setErrMsg] = React.useState<string | null>(null);
@@ -130,6 +138,7 @@ export default function SettingsShortcutsPage() {
       setMerchantRules(data.merchantRules ?? []);
       setPaymentAccounts(data.paymentAccounts ?? []);
       setExpenseAccounts(data.expenseAccounts ?? []);
+      setIncomeAccounts(data.incomeAccounts ?? []);
       if (!debitAccountId && data.expenseAccounts?.[0]?.id) {
         setDebitAccountId(data.expenseAccounts[0].id);
       }
@@ -258,6 +267,26 @@ export default function SettingsShortcutsPage() {
       );
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "切換狀態失敗");
+    }
+  }
+
+  async function handleToggleMerchantRule(rule: MerchantRule) {
+    const nextEnabled = !(rule.isEnabled ?? true);
+    setMerchantRules((prev) =>
+      prev.map((r) => (r.id === rule.id ? { ...r, isEnabled: nextEnabled } : r))
+    );
+    try {
+      const res = await fetch(`/api/v1/shortcuts/rules/${rule.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "merchant", isEnabled: nextEnabled }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      setMerchantRules((prev) =>
+        prev.map((r) => (r.id === rule.id ? { ...r, isEnabled: !nextEnabled } : r))
+      );
+      setErrMsg("切換規則狀態失敗");
     }
   }
 
@@ -403,6 +432,11 @@ export default function SettingsShortcutsPage() {
 
   const expenseMap = new Map(expenseAccounts.map((a) => [a.id, a.name]));
   const paymentMap = new Map(paymentAccounts.map((a) => [a.id, a.name]));
+  const allAccMap = new Map([
+    ...expenseAccounts.map((a) => [a.id, a.name] as const),
+    ...paymentAccounts.map((a) => [a.id, a.name] as const),
+    ...incomeAccounts.map((a) => [a.id, a.name] as const),
+  ]);
 
   const ingestFormNode = showIngestForm ? (
     <form
@@ -602,7 +636,7 @@ export default function SettingsShortcutsPage() {
         <div className="grid grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-1 text-xs font-medium">
           {[
             { id: "ingest" as const, label: "解析規則" },
-            { id: "category" as const, label: "分類規則" },
+            { id: "category" as const, label: "已學習規則" },
             { id: "guide" as const, label: "捷徑教學" },
           ].map((item) => (
             <button
@@ -875,35 +909,101 @@ export default function SettingsShortcutsPage() {
 
             {merchantRules.length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
-                尚未設定商家分類規則
+                尚未有已學習規則（編輯自動入帳交易選「以後同商家都這樣」即會出現在這裡）
               </p>
             ) : (
               <div className="flex flex-col gap-2">
-                {merchantRules.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium">{rule.matchPattern}</span>
-                      <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                        {rule.matchType === "REGEX" ? "Regex" : "關鍵字"}
-                      </span>
-                      <span className="text-[var(--text-secondary)]">→</span>
-                      <span className="font-semibold text-[var(--accent)]">
-                        {expenseMap.get(rule.debitAccountId) ?? "未知科目"}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRule(rule.id, "merchant")}
-                      className="p-1 text-[var(--text-secondary)] hover:text-[var(--status-alert)]"
-                      aria-label="刪除分類規則"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+                {[...merchantRules]
+                  .sort(
+                    (a, b) =>
+                      Number(b.isEnabled ?? true) - Number(a.isEnabled ?? true) ||
+                      a.priority - b.priority
+                  )
+                  .map((rule) => {
+                    const enabled = rule.isEnabled ?? true;
+                    const kindLabel =
+                      rule.txKind === "INCOME"
+                        ? "收入"
+                        : rule.txKind === "TRANSFER"
+                          ? "轉帳"
+                          : "支出";
+                    return (
+                      <div
+                        key={rule.id}
+                        className={`flex flex-col gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs ${
+                          !enabled ? "opacity-55" : ""
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium break-all">
+                                {rule.matchPattern}
+                              </span>
+                              <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                                {rule.matchType === "REGEX" ? "格式 Regex" : "商家關鍵字"}
+                              </span>
+                              <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                                來源: {rule.sourcePattern || "*"}
+                              </span>
+                              <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                                命中 {rule.hitCount ?? 0} 次
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                              <span>套用：[{kindLabel}]</span>
+                              {rule.overrideDescription && (
+                                <span className="text-[var(--text-primary)]">
+                                  標題「{rule.overrideDescription}」
+                                </span>
+                              )}
+                              <span>→</span>
+                              <span className="text-[var(--accent)]">
+                                {allAccMap.get(rule.debitAccountId) ??
+                                  expenseMap.get(rule.debitAccountId) ??
+                                  "未知科目"}
+                              </span>
+                              {rule.creditAccountId && allAccMap.get(rule.creditAccountId) && (
+                                <span>
+                                  （帳戶：{allAccMap.get(rule.creditAccountId)}）
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={enabled}
+                              aria-label={enabled ? "停用規則" : "啟用規則"}
+                              onClick={() => void handleToggleMerchantRule(rule)}
+                              className="flex items-center justify-center rounded-lg p-1"
+                            >
+                              <span
+                                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                                  enabled ? "bg-[var(--accent)]" : "bg-[var(--border)]"
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                    enabled ? "translate-x-4" : "translate-x-0.5"
+                                  }`}
+                                />
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRule(rule.id, "merchant")}
+                              className="p-1 text-[var(--text-secondary)] hover:text-[var(--status-alert)]"
+                              aria-label="刪除已學習規則"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             )}
           </div>

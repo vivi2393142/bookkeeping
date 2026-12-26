@@ -50,11 +50,77 @@ export async function ensureDefaultIngestRules(database: Database = defaultDb) {
 }
 
 let defaultAccountsSeeded = false;
+let learnedRulesSchemaChecked = false;
+
+export async function ensureLearnedRulesSchema(database: Database = defaultDb) {
+  if (database === defaultDb && learnedRulesSchemaChecked) {
+    return;
+  }
+  try {
+    const cols = await database.all<{ name: string }>(
+      sql`PRAGMA table_info(merchant_rules)`
+    );
+    const existing = new Set(cols.map((c) => c.name));
+    const alterStatements: string[] = [];
+    if (!existing.has("source_pattern")) {
+      alterStatements.push(
+        "ALTER TABLE merchant_rules ADD COLUMN source_pattern TEXT NOT NULL DEFAULT '*'"
+      );
+    }
+    if (!existing.has("override_description")) {
+      alterStatements.push(
+        "ALTER TABLE merchant_rules ADD COLUMN override_description TEXT"
+      );
+    }
+    if (!existing.has("tx_kind")) {
+      alterStatements.push(
+        "ALTER TABLE merchant_rules ADD COLUMN tx_kind TEXT NOT NULL DEFAULT 'EXPENSE'"
+      );
+    }
+    if (!existing.has("is_enabled")) {
+      alterStatements.push(
+        "ALTER TABLE merchant_rules ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1"
+      );
+    }
+    if (!existing.has("hit_count")) {
+      alterStatements.push(
+        "ALTER TABLE merchant_rules ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 0"
+      );
+    }
+    if (!existing.has("last_hit_at")) {
+      alterStatements.push(
+        "ALTER TABLE merchant_rules ADD COLUMN last_hit_at TEXT"
+      );
+    }
+    if (!existing.has("origin")) {
+      alterStatements.push(
+        "ALTER TABLE merchant_rules ADD COLUMN origin TEXT NOT NULL DEFAULT 'MANUAL'"
+      );
+    }
+    for (const stmt of alterStatements) {
+      await database.run(sql.raw(stmt));
+    }
+    await database.run(
+      sql.raw(
+        `CREATE TABLE IF NOT EXISTS llm_title_cache (
+          cache_key TEXT PRIMARY KEY NOT NULL,
+          short_title TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (DATETIME('now'))
+        )`
+      )
+    );
+    if (database === defaultDb) learnedRulesSchemaChecked = true;
+  } catch {
+    // Ignore if called before base schema exists
+  }
+}
 
 /**
  * Seed starter accounts and reference FX rates if the database is empty.
  */
 export async function ensureDefaultAccounts(database: Database = defaultDb) {
+  await ensureLearnedRulesSchema(database);
+
   if (database === defaultDb && defaultAccountsSeeded) {
     return;
   }

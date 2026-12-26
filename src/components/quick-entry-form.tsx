@@ -146,11 +146,22 @@ export interface InitialTransactionDTO {
   postedAt: string;
   description: string;
   memo: string | null;
+  source?: string | null;
+  rawPayload?: string | null;
   entries: Array<{
     accountId: string;
     accountType: string;
     baseAmountMinor: number;
   }>;
+}
+
+function buildFormatRegexFromRaw(raw: string): string {
+  const norm = raw.normalize("NFKC").replace(/\s+/g, " ").trim();
+  if (!norm) return "";
+  const escaped = norm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return escaped
+    .replace(/\d{4}[./-]\d{1,2}[./-]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?/g, ".*?")
+    .replace(/[\d,]+(?:\.\d+)?/g, "[\\d,]+");
 }
 
 export function QuickEntryForm({
@@ -268,6 +279,21 @@ export function QuickEntryForm({
   const [recentDescriptions, setRecentDescriptions] = React.useState<string[]>([]);
   const [showDescSuggestions, setShowDescSuggestions] = React.useState(false);
   const descInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [txSource, setTxSource] = React.useState<string | null>(
+    () => initialTransaction?.source ?? null
+  );
+  const [txRawPayload, setTxRawPayload] = React.useState<string | null>(
+    () => initialTransaction?.rawPayload ?? null
+  );
+  const [showRawText, setShowRawText] = React.useState(false);
+  const [showLearnModal, setShowLearnModal] = React.useState(false);
+  const [learnMode, setLearnMode] = React.useState<
+    "only_this" | "same_merchant" | "same_format"
+  >("only_this");
+  const [learnSourcePattern, setLearnSourcePattern] = React.useState("*");
+  const [learnKeyword, setLearnKeyword] = React.useState("");
+  const [learnRegex, setLearnRegex] = React.useState("");
+  const [learnApplyToPast, setLearnApplyToPast] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
   const prefilledTransferRef = React.useRef(false);
   const lastExpenseCatIdRef = React.useRef<string>("");
@@ -282,6 +308,8 @@ export function QuickEntryForm({
       postedAt: string;
       description: string;
       memo: string | null;
+      source?: string | null;
+      rawPayload?: string | null;
       entries: Array<{
         accountId: string;
         accountType: string;
@@ -290,6 +318,8 @@ export function QuickEntryForm({
         baseAmountMinor: number;
       }>;
     }) => {
+      if (tx.source !== undefined) setTxSource(tx.source ?? null);
+      if (tx.rawPayload !== undefined) setTxRawPayload(tx.rawPayload ?? null);
       const d = new Date(tx.postedAt);
       setSelectedDate(d);
       setCalYear(d.getFullYear());
@@ -711,7 +741,24 @@ export function QuickEntryForm({
     }
   }
 
-  async function saveTransaction(stayOnPage: boolean) {
+  const rawMeta = React.useMemo(() => {
+    if (!txRawPayload) return null;
+    try {
+      return JSON.parse(txRawPayload) as {
+        source?: string;
+        raw_text?: string;
+        parsed_merchant?: string;
+        reasoning?: string;
+      };
+    } catch {
+      return null;
+    }
+  }, [txRawPayload]);
+
+  const isAutoIngested =
+    txSource === "IOS_SHORTCUT" || Boolean(rawMeta?.raw_text);
+
+  async function saveTransaction(stayOnPage: boolean, skipLearnPrompt = false) {
     const evaluated = Number(evaluateCalcExpression(expr));
     if (!Number.isFinite(evaluated) || evaluated <= 0) {
       setMessage("請輸入大於 0 的金額");
@@ -798,6 +845,18 @@ export function QuickEntryForm({
       }
 
       if (isEditing && editTransactionId) {
+        if (isAutoIngested && !skipLearnPrompt) {
+          setSubmitting(false);
+          setLearnMode("only_this");
+          setLearnApplyToPast(false);
+          setLearnSourcePattern(rawMeta?.source?.trim() || "*");
+          setLearnKeyword(
+            rawMeta?.parsed_merchant?.trim() || payload.description
+          );
+          setLearnRegex(buildFormatRegexFromRaw(rawMeta?.raw_text || ""));
+          setShowLearnModal(true);
+          return;
+        }
         const debitAccId = toAccountId;
         const creditAccId = fromAccountId;
         const cached = readClientCache<{
@@ -1509,6 +1568,30 @@ export function QuickEntryForm({
         </div>
       </div>
 
+      {rawMeta?.raw_text && (
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2">
+          <button
+            type="button"
+            onClick={() => setShowRawText((v) => !v)}
+            className="flex w-full items-center justify-between text-xs text-[var(--text-secondary)]"
+          >
+            <span>
+              查看原始通知全文{rawMeta.source ? ` (${rawMeta.source})` : ""}
+            </span>
+            {showRawText ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+          {showRawText && (
+            <div className="mt-2 rounded-lg bg-[var(--surface-subtle)] p-2.5 text-xs leading-relaxed text-[var(--text-primary)] break-all">
+              {rawMeta.raw_text}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* AR Split Option */}
       {kind === "EXPENSE" && (
         <div
@@ -1768,6 +1851,158 @@ export function QuickEntryForm({
           >
             確定複製
           </button>
+        </div>
+      )}
+
+      {isEditing && editTransactionId && showLearnModal && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
+          <div className="flex w-full max-w-md flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold">儲存自動入帳修改</span>
+              <button
+                type="button"
+                onClick={() => setShowLearnModal(false)}
+                className="text-xs text-[var(--text-secondary)]"
+              >
+                取消
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2 text-xs">
+              {(
+                [
+                  ["only_this", "只改這筆", "僅更新目前這筆交易，不建立規則"],
+                  [
+                    "same_merchant",
+                    "以後同商家都這樣",
+                    "記住來源＋商家關鍵字，下次自動套用標題、分類與帳戶",
+                  ],
+                  [
+                    "same_format",
+                    "以後同通知格式都這樣",
+                    "記住通知格式 Regex，下次同格式通知自動套用",
+                  ],
+                ] as const
+              ).map(([val, title, sub]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setLearnMode(val)}
+                  className={`flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors ${
+                    learnMode === val
+                      ? "border-[var(--accent)] bg-[var(--accent)]/10"
+                      : "border-[var(--border)] bg-[var(--surface-subtle)]"
+                  }`}
+                >
+                  <span className={learnMode === val ? "font-semibold text-[var(--accent)]" : ""}>
+                    {title}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    {sub}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {learnMode !== "only_this" && (
+              <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                    來源 App
+                  </span>
+                  <input
+                    type="text"
+                    value={learnSourcePattern}
+                    onChange={(e) => setLearnSourcePattern(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs"
+                  />
+                </div>
+                {learnMode === "same_merchant" ? (
+                  <div className="flex items-center gap-2">
+                    <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                      商家關鍵字
+                    </span>
+                    <input
+                      type="text"
+                      value={learnKeyword}
+                      onChange={(e) => setLearnKeyword(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[var(--text-secondary)]">
+                      通知格式 Regex
+                    </span>
+                    <input
+                      type="text"
+                      value={learnRegex}
+                      onChange={(e) => setLearnRegex(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs"
+                    />
+                  </div>
+                )}
+                <label className="mt-1 flex cursor-pointer items-center gap-2 text-[11px] text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={learnApplyToPast}
+                    onChange={(e) => setLearnApplyToPast(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--accent)]"
+                  />
+                  <span>順便改過去同類的紀錄</span>
+                </label>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={async () => {
+                setShowLearnModal(false);
+                if (learnMode !== "only_this") {
+                  const pattern =
+                    learnMode === "same_merchant"
+                      ? learnKeyword.trim()
+                      : learnRegex.trim();
+                  if (pattern) {
+                    try {
+                      await fetch("/api/v1/shortcuts/rules", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          kind: "merchant",
+                          matchType:
+                            learnMode === "same_merchant" ? "EXACT" : "REGEX",
+                          matchPattern: pattern,
+                          sourcePattern: learnSourcePattern.trim() || "*",
+                          overrideDescription: description.trim() || null,
+                          txKind: kind,
+                          debitAccountId: toAccountId,
+                          creditAccountId: fromAccountId || null,
+                          priority: 50,
+                          isEnabled: true,
+                          origin: "LEARNED",
+                          applyToPast: learnApplyToPast,
+                          excludeTransactionId: editTransactionId,
+                        }),
+                      });
+                      if (learnApplyToPast) {
+                        for (let i = window.localStorage.length - 1; i >= 0; i--) {
+                          const k = window.localStorage.key(i);
+                          if (k?.startsWith("moneylog_swr_v1:ledger:")) {
+                            window.localStorage.removeItem(k);
+                          }
+                        }
+                      }
+                    } catch {}
+                  }
+                }
+                void saveTransaction(false, true);
+              }}
+              className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[var(--accent-foreground)]"
+            >
+              確定儲存
+            </button>
+          </div>
         </div>
       )}
 
