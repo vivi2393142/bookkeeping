@@ -80,9 +80,14 @@ export function ReceivablesView({
   const [expenseAccounts, setExpenseAccounts] = React.useState<AccountOption[]>([]);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [targetAccountId, setTargetAccountId] = React.useState(
-    () => sortPrimaryAccounts(assetAccounts)[0]?.id ?? ""
-  );
+  const [targetAccountId, setTargetAccountId] = React.useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      return window.localStorage.getItem("moneylog_ar_settle_account") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [selfShareStr, setSelfShareStr] = React.useState("");
   const [selfExpenseId, setSelfExpenseId] = React.useState("");
   const [message, setMessage] = React.useState<string | null>(null);
@@ -102,12 +107,6 @@ export function ReceivablesView({
       setAccounts(sortedCached);
       if (cached.expenseAccounts) {
         setExpenseAccounts(cached.expenseAccounts);
-        if (!selfExpenseId && cached.expenseAccounts[0]) {
-          setSelfExpenseId(cached.expenseAccounts[0].id);
-        }
-      }
-      if (!targetAccountId && sortedCached[0]) {
-        setTargetAccountId(sortedCached[0].id);
       }
     }
 
@@ -135,15 +134,13 @@ export function ReceivablesView({
     const exps = allRaw.filter((a) => !a.isArchived && a.type === "EXPENSE");
     setAccounts(accs);
     setExpenseAccounts(exps);
-    if (!targetAccountId && accs[0]) setTargetAccountId(accs[0].id);
-    if (!selfExpenseId && exps[0]) setSelfExpenseId(exps[0].id);
     writeClientCache("receivables", {
       groups: nextGroups,
       payableGroups: nextPayables,
       accounts: accs,
       expenseAccounts: exps,
     });
-  }, [targetAccountId, selfExpenseId]);
+  }, []);
 
   React.useLayoutEffect(() => {
     const cached = readClientCache<{
@@ -159,15 +156,9 @@ export function ReceivablesView({
       setAccounts(sortedCached);
       if (cached.expenseAccounts) {
         setExpenseAccounts(cached.expenseAccounts);
-        if (!selfExpenseId && cached.expenseAccounts[0]) {
-          setSelfExpenseId(cached.expenseAccounts[0].id);
-        }
-      }
-      if (!targetAccountId && sortedCached[0]) {
-        setTargetAccountId(sortedCached[0].id);
       }
     }
-  }, [targetAccountId, selfExpenseId]);
+  }, []);
 
   React.useEffect(() => {
     const onSynced = () => {
@@ -446,9 +437,18 @@ export function ReceivablesView({
               <select
                 aria-label={tab === "PAYABLE" ? "從哪個帳戶付款" : "收款進哪個帳戶"}
                 value={targetAccountId}
-                onChange={(e) => setTargetAccountId(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setTargetAccountId(next);
+                  try {
+                    if (next) {
+                      window.localStorage.setItem("moneylog_ar_settle_account", next);
+                    }
+                  } catch {}
+                }}
                 className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
               >
+                <option value="">請選擇帳戶...</option>
                 {Array.from(
                   accounts.reduce((map, acc) => {
                     const key = acc.subtype ?? "OTHER";
@@ -497,6 +497,7 @@ export function ReceivablesView({
                       onChange={(e) => setSelfExpenseId(e.target.value)}
                       className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--text-primary)]"
                     >
+                      <option value="">請選擇支出分類...</option>
                       {expenseAccounts
                         .filter((e) => !e.parentId)
                         .map((parent) => {
@@ -526,8 +527,9 @@ export function ReceivablesView({
 
             <button
               type="button"
+              disabled={!targetAccountId || (selfShareNum > 0 && !selfExpenseId)}
               onClick={settleSelected}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)] disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
               {tab === "PAYABLE"

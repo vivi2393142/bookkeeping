@@ -294,7 +294,9 @@ export function QuickEntryForm({
   const [learnKeyword, setLearnKeyword] = React.useState("");
   const [learnRegex, setLearnRegex] = React.useState("");
   const [learnApplyToPast, setLearnApplyToPast] = React.useState(false);
+  const [learnIncludeAccount, setLearnIncludeAccount] = React.useState(false);
   const [showLearnAdvanced, setShowLearnAdvanced] = React.useState(false);
+  const [transferArCounterparty, setTransferArCounterparty] = React.useState("");
   const [message, setMessage] = React.useState<string | null>(null);
   const prefilledTransferRef = React.useRef(false);
   const lastExpenseCatIdRef = React.useRef<string>("");
@@ -852,6 +854,7 @@ export function QuickEntryForm({
           setSubmitting(false);
           setLearnMode("only_this");
           setLearnApplyToPast(false);
+          setLearnIncludeAccount(false);
           setShowLearnAdvanced(false);
           setLearnSourcePattern(rawMeta?.source?.trim() || "*");
           setLearnKeyword(
@@ -936,6 +939,9 @@ export function QuickEntryForm({
             creditAccountId: creditAccId,
             arSplits: payload.arSplits,
             apPayable: payload.apPayable,
+            ...(kind === "TRANSFER" && transferArCounterparty.trim()
+              ? { arCounterpartyName: transferArCounterparty.trim() }
+              : {}),
           }),
         })
           .then(async (res) => {
@@ -1597,6 +1603,87 @@ export function QuickEntryForm({
       )}
 
       {/* AR Split Option */}
+      {kind === "TRANSFER" && (() => {
+        const toAcc = accounts.find((a) => a.id === toAccountId);
+        const fromAcc = accounts.find((a) => a.id === fromAccountId);
+        const isToAr =
+          toAcc?.type === "ASSET" &&
+          (toAcc.subtype === "RECEIVABLE" || /^(AR|應收)/i.test(toAcc.name.trim()));
+        const isFromAp =
+          fromAcc?.subtype === "RECEIVABLE" && fromAcc.type === "LIABILITY";
+        const arAcc = accounts.find(
+          (a) =>
+            !a.isArchived &&
+            a.type === "ASSET" &&
+            (a.subtype === "RECEIVABLE" || /^(AR|應收)/i.test(a.name.trim()))
+        );
+        const apAcc = accounts.find(
+          (a) =>
+            !a.isArchived &&
+            a.type === "LIABILITY" &&
+            (a.subtype === "RECEIVABLE" || /^(AP|應付)/i.test(a.name.trim()))
+        );
+
+        return (
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs">
+            {isToAr || isFromAp ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-[var(--accent)]">
+                    已歸入「{isToAr ? "應收款 (AR)" : "應付款 (AP)"}」
+                  </span>
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    儲存後顯示於應收應付頁
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-[11px] text-[var(--text-secondary)]">
+                    對象名稱
+                  </span>
+                  <input
+                    type="text"
+                    value={transferArCounterparty}
+                    onFocus={() => setActiveDock("none")}
+                    onChange={(e) => setTransferArCounterparty(e.target.value)}
+                    placeholder={
+                      description.replace(/^[xX]\s*/, "").trim().split(/\s+/)[0] ||
+                      "留空自動取內容首詞"
+                    }
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">
+                  這筆是代墊或欠款嗎？
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {arAcc && (
+                    <button
+                      type="button"
+                      onClick={() => setToAccountId(arAcc.id)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                    >
+                      歸入應收 (AR)
+                    </button>
+                  )}
+                  {apAcc && (
+                    <button
+                      type="button"
+                      onClick={() => setFromAccountId(apAcc.id)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                    >
+                      歸入應付 (AP)
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {kind === "EXPENSE" && (
         <div
           className={`rounded-xl border px-3.5 py-2.5 transition-colors ${
@@ -1895,18 +1982,24 @@ export function QuickEntryForm({
                 onClick={() => {
                   if (learnMode === "only_this") setLearnMode("same_merchant");
                 }}
-                className={`flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors ${
+                className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors ${
                   learnMode !== "only_this"
                     ? "border-[var(--accent)] bg-[var(--accent)]/10"
                     : "border-[var(--border)] bg-[var(--surface-subtle)]"
                 }`}
               >
                 <span className={learnMode !== "only_this" ? "font-semibold text-[var(--accent)]" : ""}>
-                  以後遇到「{learnKeyword || description || "同商家"}」都這樣記
+                  建立規則：以後同商家自動套用
                 </span>
-                <span className="text-[11px] text-[var(--text-secondary)]">
-                  下次自動套用：{description.trim() || learnKeyword} · {getAccountLabel(toAccountId)}（{getAccountLabel(fromAccountId)}）
-                </span>
+                <div className="flex flex-col gap-0.5 text-[11px] text-[var(--text-secondary)]">
+                  <span>• 自動填入標題：{description.trim() || learnKeyword}</span>
+                  <span>
+                    • 自動歸入{kind === "TRANSFER" ? "轉入帳戶" : kind === "INCOME" ? "收入分類" : "支出分類"}：{getAccountLabel(toAccountId)}
+                  </span>
+                  {learnIncludeAccount && fromAccountId && (
+                    <span>• 同時固定付款帳戶：{getAccountLabel(fromAccountId)}</span>
+                  )}
+                </div>
               </button>
             </div>
 
@@ -1914,7 +2007,7 @@ export function QuickEntryForm({
               <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
-                    商家名稱
+                    商家關鍵字
                   </span>
                   <input
                     type="text"
@@ -1924,6 +2017,20 @@ export function QuickEntryForm({
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
                   />
                 </div>
+
+                {fromAccountId && (
+                  <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={learnIncludeAccount}
+                      onChange={(e) => setLearnIncludeAccount(e.target.checked)}
+                      className="h-4 w-4 accent-[var(--accent)]"
+                    />
+                    <span>
+                      同時固定付款帳戶為「{getAccountLabel(fromAccountId)}」（不勾則只記分類與標題）
+                    </span>
+                  </label>
+                )}
 
                 <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[var(--text-primary)]">
                   <input
@@ -2021,7 +2128,9 @@ export function QuickEntryForm({
                           overrideDescription: description.trim() || null,
                           txKind: kind,
                           debitAccountId: toAccountId,
-                          creditAccountId: fromAccountId || null,
+                          creditAccountId: learnIncludeAccount
+                            ? fromAccountId || null
+                            : null,
                           priority: 50,
                           isEnabled: true,
                           origin: "LEARNED",

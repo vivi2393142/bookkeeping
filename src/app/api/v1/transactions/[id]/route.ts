@@ -78,6 +78,7 @@ const UpdateTxSchema = z.object({
       counterpartyName: z.string().min(1),
     })
     .optional(),
+  arCounterpartyName: z.string().optional(),
 });
 
 export async function PATCH(
@@ -177,24 +178,26 @@ export async function PATCH(
               .from(arRecords)
               .where(eq(arRecords.journalEntryId, debitLeg.id))
               .limit(1);
+            const txRow = await tx
+              .select({ description: transactions.description })
+              .from(transactions)
+              .where(eq(transactions.id, id))
+              .limit(1);
+            const rawDesc = d.description ?? txRow[0]?.description ?? "";
+            const cpName =
+              d.arCounterpartyName?.trim() ||
+              extractCounterpartyNameFromDesc(rawDesc, "一般應收款");
+            const existingCp = await tx
+              .select({ id: counterparties.id })
+              .from(counterparties)
+              .where(eq(counterparties.name, cpName))
+              .limit(1);
+            let cpId = existingCp[0]?.id;
+            if (!cpId) {
+              cpId = crypto.randomUUID();
+              await tx.insert(counterparties).values({ id: cpId, name: cpName });
+            }
             if (!existingAr[0]) {
-              const txRow = await tx
-                .select({ description: transactions.description })
-                .from(transactions)
-                .where(eq(transactions.id, id))
-                .limit(1);
-              const rawDesc = d.description ?? txRow[0]?.description ?? "";
-              const cpName = extractCounterpartyNameFromDesc(rawDesc, "一般應收款");
-              const existingCp = await tx
-                .select({ id: counterparties.id })
-                .from(counterparties)
-                .where(eq(counterparties.name, cpName))
-                .limit(1);
-              let cpId = existingCp[0]?.id;
-              if (!cpId) {
-                cpId = crypto.randomUUID();
-                await tx.insert(counterparties).values({ id: cpId, name: cpName });
-              }
               await tx.insert(arRecords).values({
                 id: crypto.randomUUID(),
                 journalEntryId: debitLeg.id,
@@ -203,6 +206,15 @@ export async function PATCH(
                 direction: "RECEIVABLE",
                 status: "OPEN",
               });
+            } else if (d.arCounterpartyName?.trim() || d.amountTwd !== undefined) {
+              await tx
+                .update(arRecords)
+                .set({
+                  counterpartyId: cpId,
+                  originalAmount: newAmt,
+                  status: "OPEN",
+                })
+                .where(eq(arRecords.id, existingAr[0].id));
             }
           } else if (creditAcc && isPayableAccount(creditAcc)) {
             const existingAp = await tx
