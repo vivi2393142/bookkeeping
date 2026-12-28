@@ -25,6 +25,32 @@ interface AccountOption {
   name: string;
   type: string;
   subtype: string | null;
+  currency?: string;
+  isArchived?: boolean;
+  parentId?: string | null;
+}
+
+const SUBTYPE_LABELS: Record<string, string> = {
+  CASH: "現金",
+  BANK: "銀行帳戶",
+  E_WALLET: "電子貨幣",
+  OTHER: "其他",
+};
+
+function sortPrimaryAccounts(list: AccountOption[]): AccountOption[] {
+  const rank = (a: AccountOption) => {
+    const isTwd = !a.currency || a.currency === "TWD";
+    const subRank =
+      a.subtype === "CASH"
+        ? 0
+        : a.subtype === "BANK"
+          ? 1
+          : a.subtype === "E_WALLET"
+            ? 2
+            : 3;
+    return (isTwd ? 0 : 10) + subRank;
+  };
+  return [...list].sort((a, b) => rank(a) - rank(b));
 }
 
 export function ReceivablesView({
@@ -48,12 +74,17 @@ export function ReceivablesView({
   const [apGroups, setApGroups] = React.useState<ArGroupDTO[]>(
     initialPayableGroups ?? []
   );
-  const [accounts, setAccounts] = React.useState<AccountOption[]>(assetAccounts);
+  const [accounts, setAccounts] = React.useState<AccountOption[]>(
+    () => sortPrimaryAccounts(assetAccounts)
+  );
+  const [expenseAccounts, setExpenseAccounts] = React.useState<AccountOption[]>([]);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = React.useState("");
   const [targetAccountId, setTargetAccountId] = React.useState(
-    () => assetAccounts[0]?.id ?? ""
+    () => sortPrimaryAccounts(assetAccounts)[0]?.id ?? ""
   );
+  const [selfShareStr, setSelfShareStr] = React.useState("");
+  const [selfExpenseId, setSelfExpenseId] = React.useState("");
   const [message, setMessage] = React.useState<string | null>(null);
   const hasHydrated = React.useRef(Boolean(initialGroups));
 
@@ -62,13 +93,21 @@ export function ReceivablesView({
       groups: ArGroupDTO[];
       payableGroups: ArGroupDTO[];
       accounts: AccountOption[];
+      expenseAccounts?: AccountOption[];
     }>("receivables");
     if (cached) {
       setArGroups(cached.groups);
       setApGroups(cached.payableGroups);
-      setAccounts(cached.accounts);
-      if (!targetAccountId && cached.accounts[0]) {
-        setTargetAccountId(cached.accounts[0].id);
+      const sortedCached = sortPrimaryAccounts(cached.accounts);
+      setAccounts(sortedCached);
+      if (cached.expenseAccounts) {
+        setExpenseAccounts(cached.expenseAccounts);
+        if (!selfExpenseId && cached.expenseAccounts[0]) {
+          setSelfExpenseId(cached.expenseAccounts[0].id);
+        }
+      }
+      if (!targetAccountId && sortedCached[0]) {
+        setTargetAccountId(sortedCached[0].id);
       }
     }
 
@@ -83,36 +122,52 @@ export function ReceivablesView({
     setArGroups(nextGroups);
     setApGroups(nextPayables);
 
-    const accs = ((accData.accounts ?? []) as AccountOption[]).filter(
-      (a) =>
-        a.type === "ASSET" &&
-        a.subtype !== "RECEIVABLE" &&
-        a.subtype !== "INVESTMENT"
+    const allRaw = (accData.accounts ?? []) as AccountOption[];
+    const accs = sortPrimaryAccounts(
+      allRaw.filter(
+        (a) =>
+          !a.isArchived &&
+          a.type === "ASSET" &&
+          a.subtype !== "RECEIVABLE" &&
+          a.subtype !== "INVESTMENT"
+      )
     );
+    const exps = allRaw.filter((a) => !a.isArchived && a.type === "EXPENSE");
     setAccounts(accs);
+    setExpenseAccounts(exps);
     if (!targetAccountId && accs[0]) setTargetAccountId(accs[0].id);
+    if (!selfExpenseId && exps[0]) setSelfExpenseId(exps[0].id);
     writeClientCache("receivables", {
       groups: nextGroups,
       payableGroups: nextPayables,
       accounts: accs,
+      expenseAccounts: exps,
     });
-  }, [targetAccountId]);
+  }, [targetAccountId, selfExpenseId]);
 
   React.useLayoutEffect(() => {
     const cached = readClientCache<{
       groups: ArGroupDTO[];
       payableGroups: ArGroupDTO[];
       accounts: AccountOption[];
+      expenseAccounts?: AccountOption[];
     }>("receivables");
     if (cached) {
       setArGroups(cached.groups);
       setApGroups(cached.payableGroups);
-      setAccounts(cached.accounts);
-      if (!targetAccountId && cached.accounts[0]) {
-        setTargetAccountId(cached.accounts[0].id);
+      const sortedCached = sortPrimaryAccounts(cached.accounts);
+      setAccounts(sortedCached);
+      if (cached.expenseAccounts) {
+        setExpenseAccounts(cached.expenseAccounts);
+        if (!selfExpenseId && cached.expenseAccounts[0]) {
+          setSelfExpenseId(cached.expenseAccounts[0].id);
+        }
+      }
+      if (!targetAccountId && sortedCached[0]) {
+        setTargetAccountId(sortedCached[0].id);
       }
     }
-  }, [targetAccountId]);
+  }, [targetAccountId, selfExpenseId]);
 
   React.useEffect(() => {
     const onSynced = () => {
@@ -172,12 +227,28 @@ export function ReceivablesView({
     .filter((i) => selectedIds.has(i.arRecordId))
     .reduce((s, i) => s + i.originalAmount, 0);
 
+  const selfShareNum =
+    tab === "RECEIVABLE" && selfShareStr.trim()
+      ? Math.max(0, Math.round(Number(selfShareStr) || 0))
+      : 0;
+  const actualReceiveAmount = Math.max(0, selectedTotal - selfShareNum);
+
   async function settleSelected() {
     if (selectedIds.size === 0 || !targetAccountId) return;
+    if (selfShareNum > selectedTotal) {
+      setMessage("自己分攤金額不可超過待收總額");
+      return;
+    }
+    if (selfShareNum > 0 && !selfExpenseId) {
+      setMessage("請選擇自己分攤費用的支出類別");
+      return;
+    }
     setMessage(null);
     const idsToSettle = new Set(selectedIds);
     const settleCount = idsToSettle.size;
     const settleTotal = selectedTotal;
+    const shareAmt = selfShareNum;
+    const recvAmt = actualReceiveAmount;
     const prevRawGroups = rawGroups;
     const setActiveGroups = tab === "RECEIVABLE" ? setArGroups : setApGroups;
     const nextGroups = rawGroups
@@ -194,8 +265,11 @@ export function ReceivablesView({
 
     setActiveGroups(nextGroups);
     setSelectedIds(new Set());
+    setSelfShareStr("");
     setMessage(
-      `已${tab === "PAYABLE" ? "還款" : "收款"}結清 ${settleCount} 筆，共 ${settleTotal.toLocaleString()} 元`
+      shareAmt > 0
+        ? `已結清 ${settleCount} 筆（實收 ${recvAmt.toLocaleString()} ＋ 自付 ${shareAmt.toLocaleString()} 元）`
+        : `已${tab === "PAYABLE" ? "還款" : "收款"}結清 ${settleCount} 筆，共 ${settleTotal.toLocaleString()} 元`
     );
     const cached = readClientCache<{
       receivableGroups?: ArGroupDTO[];
@@ -219,6 +293,9 @@ export function ReceivablesView({
           arIds: Array.from(idsToSettle),
           targetAccountId,
           direction: tab,
+          ...(shareAmt > 0
+            ? { selfShareAmount: shareAmt, selfExpenseAccountId: selfExpenseId }
+            : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -361,31 +438,103 @@ export function ReceivablesView({
         )}
 
         {selectedIds.size > 0 && (
-          <div className="sticky bottom-20 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg">
-            <div className="flex flex-wrap gap-1.5">
-              {accounts.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => setTargetAccountId(a.id)}
-                  className={`rounded-md border px-2.5 py-1 text-xs ${
-                    targetAccountId === a.id
-                      ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
-                      : "border-[var(--border)] text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {a.name}
-                </button>
-              ))}
+          <div className="sticky bottom-20 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="shrink-0 text-[var(--text-secondary)]">
+                {tab === "PAYABLE" ? "從哪個帳戶付款" : "收款進哪個帳戶"}
+              </span>
+              <select
+                aria-label={tab === "PAYABLE" ? "從哪個帳戶付款" : "收款進哪個帳戶"}
+                value={targetAccountId}
+                onChange={(e) => setTargetAccountId(e.target.value)}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+              >
+                {Array.from(
+                  accounts.reduce((map, acc) => {
+                    const key = acc.subtype ?? "OTHER";
+                    const list = map.get(key) ?? [];
+                    list.push(acc);
+                    map.set(key, list);
+                    return map;
+                  }, new Map<string, AccountOption[]>())
+                ).map(([subKey, list]) => (
+                  <optgroup key={subKey} label={SUBTYPE_LABELS[subKey] ?? subKey}>
+                    {list.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
             </div>
+
+            {tab === "RECEIVABLE" && (
+              <div className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    自己分攤金額（AA 自付額，沒有填 0）
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={selectedTotal}
+                    placeholder="0"
+                    value={selfShareStr}
+                    onChange={(e) => setSelfShareStr(e.target.value)}
+                    className="tabular-nums w-24 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-right text-xs"
+                  />
+                </div>
+                {selfShareNum > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="shrink-0 text-[11px] text-[var(--text-secondary)]">
+                      自付額記為支出分類
+                    </span>
+                    <select
+                      aria-label="自付額支出分類"
+                      value={selfExpenseId}
+                      onChange={(e) => setSelfExpenseId(e.target.value)}
+                      className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--text-primary)]"
+                    >
+                      {expenseAccounts
+                        .filter((e) => !e.parentId)
+                        .map((parent) => {
+                          const children = expenseAccounts.filter(
+                            (c) => c.parentId === parent.id
+                          );
+                          return children.length > 0 ? (
+                            <optgroup key={parent.id} label={parent.name}>
+                              <option value={parent.id}>{parent.name}（主類）</option>
+                              {children.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {parent.name} / {c.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ) : (
+                            <option key={parent.id} value={parent.id}>
+                              {parent.name}
+                            </option>
+                          );
+                        })}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={settleSelected}
               className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)]"
             >
               <CheckCircle2 className="h-4 w-4" />
-              {tab === "PAYABLE" ? "標記已還款" : "標記已收款"}（
-              {selectedTotal.toLocaleString()}）
+              {tab === "PAYABLE"
+                ? `標記已還款（${selectedTotal.toLocaleString()}）`
+                : selfShareNum > 0
+                  ? `確認結清（實收 ${actualReceiveAmount.toLocaleString()} ＋ 自付 ${selfShareNum.toLocaleString()}）`
+                  : `標記已收款（${selectedTotal.toLocaleString()}）`}
             </button>
           </div>
         )}

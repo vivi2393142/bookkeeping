@@ -88,6 +88,8 @@ export interface SettleArInput {
   targetAccountId: string;
   arAccountId: string;
   direction?: "RECEIVABLE" | "PAYABLE";
+  selfShareAmount?: number;
+  selfExpenseAccountId?: string;
   postedAt?: string;
   description?: string;
 }
@@ -136,6 +138,19 @@ export async function settleArRecords(
     }
 
     const isPayable = input.direction === "PAYABLE";
+    const selfShare = !isPayable ? Math.max(0, Math.round(input.selfShareAmount ?? 0)) : 0;
+    if (selfShare > 0) {
+      if (selfShare > totalAmount) {
+        throw new InvalidArOperationError(
+          `自己分攤金額 (${selfShare}) 不可超過待收總額 (${totalAmount})`
+        );
+      }
+      if (!input.selfExpenseAccountId) {
+        throw new InvalidArOperationError("請選擇自己分攤費用的支出類別");
+      }
+    }
+
+    const receivedAmount = totalAmount - selfShare;
     const entries = isPayable
       ? [
           {
@@ -150,11 +165,24 @@ export async function settleArRecords(
           },
         ]
       : [
-          {
-            accountId: input.targetAccountId,
-            amount: totalAmount,
-            baseAmountMinor: totalAmount,
-          },
+          ...(receivedAmount > 0
+            ? [
+                {
+                  accountId: input.targetAccountId,
+                  amount: receivedAmount,
+                  baseAmountMinor: receivedAmount,
+                },
+              ]
+            : []),
+          ...(selfShare > 0 && input.selfExpenseAccountId
+            ? [
+                {
+                  accountId: input.selfExpenseAccountId,
+                  amount: selfShare,
+                  baseAmountMinor: selfShare,
+                },
+              ]
+            : []),
           {
             accountId: input.arAccountId,
             amount: -totalAmount,

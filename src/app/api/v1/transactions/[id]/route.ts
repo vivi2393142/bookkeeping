@@ -116,8 +116,10 @@ export async function PATCH(
         .where(eq(journalEntries.transactionId, id));
 
       if (entries.length === 2) {
-        const debitLeg = entries.find((e) => e.baseAmountMinor > 0);
-        const creditLeg = entries.find((e) => e.baseAmountMinor < 0);
+        const debitLeg = entries.find((e) => e.baseAmountMinor > 0) ?? entries[0];
+        const creditLeg =
+          entries.find((e) => e.baseAmountMinor < 0) ??
+          entries.find((e) => e.id !== debitLeg?.id);
         if (debitLeg && creditLeg) {
           const newAmt = d.amountTwd ?? debitLeg.baseAmountMinor;
           const newDebitAcc = d.debitAccountId ?? debitLeg.accountId;

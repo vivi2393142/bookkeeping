@@ -13,6 +13,8 @@ const SettleSchema = z.object({
   arIds: z.array(z.string().min(1)).min(1),
   targetAccountId: z.string().min(1),
   direction: z.enum(["RECEIVABLE", "PAYABLE"]).default("RECEIVABLE"),
+  selfShareAmount: z.number().int().min(0).optional(),
+  selfExpenseAccountId: z.string().min(1).optional(),
   description: z.string().optional(),
 });
 
@@ -65,6 +67,12 @@ export async function POST(req: Request) {
       targetAccountId: parsed.data.targetAccountId,
       arAccountId: acc[0].id,
       direction: parsed.data.direction,
+      ...(parsed.data.selfShareAmount !== undefined
+        ? { selfShareAmount: parsed.data.selfShareAmount }
+        : {}),
+      ...(parsed.data.selfExpenseAccountId !== undefined
+        ? { selfExpenseAccountId: parsed.data.selfExpenseAccountId }
+        : {}),
       ...(parsed.data.description
         ? { description: parsed.data.description }
         : {}),

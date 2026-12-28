@@ -189,12 +189,12 @@ export function QuickEntryForm({
     return "TRANSFER";
   })();
 
-  const initialDebitLeg = initialTransaction?.entries.find(
-    (e) => e.baseAmountMinor > 0
-  );
-  const initialCreditLeg = initialTransaction?.entries.find(
-    (e) => e.baseAmountMinor < 0
-  );
+  const initialDebitLeg =
+    initialTransaction?.entries.find((e) => e.baseAmountMinor > 0) ??
+    initialTransaction?.entries[0];
+  const initialCreditLeg =
+    initialTransaction?.entries.find((e) => e.baseAmountMinor < 0) ??
+    initialTransaction?.entries.find((e) => e !== initialDebitLeg);
 
   const [kind, setKind] = React.useState<"EXPENSE" | "INCOME" | "TRANSFER">(
     initialKind
@@ -294,6 +294,7 @@ export function QuickEntryForm({
   const [learnKeyword, setLearnKeyword] = React.useState("");
   const [learnRegex, setLearnRegex] = React.useState("");
   const [learnApplyToPast, setLearnApplyToPast] = React.useState(false);
+  const [showLearnAdvanced, setShowLearnAdvanced] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
   const prefilledTransferRef = React.useRef(false);
   const lastExpenseCatIdRef = React.useRef<string>("");
@@ -328,8 +329,10 @@ export function QuickEntryForm({
       setMemo(tx.memo ?? "");
 
       const debitLegs = tx.entries.filter((e) => e.baseAmountMinor > 0);
-      const debitLeg = debitLegs[0];
-      const creditLeg = tx.entries.find((e) => e.baseAmountMinor < 0);
+      const debitLeg = debitLegs[0] ?? tx.entries[0];
+      const creditLeg =
+        tx.entries.find((e) => e.baseAmountMinor < 0) ??
+        tx.entries.find((e) => e !== debitLeg);
       const totalBaseMinor = debitLegs.reduce((s, e) => s + e.baseAmountMinor, 0);
 
       const legWithCurrency =
@@ -849,6 +852,7 @@ export function QuickEntryForm({
           setSubmitting(false);
           setLearnMode("only_this");
           setLearnApplyToPast(false);
+          setShowLearnAdvanced(false);
           setLearnSourcePattern(rawMeta?.source?.trim() || "*");
           setLearnKeyword(
             rawMeta?.parsed_merchant?.trim() || payload.description
@@ -1858,7 +1862,7 @@ export function QuickEntryForm({
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
           <div className="flex w-full max-w-md flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">儲存自動入帳修改</span>
+              <span className="text-xs font-semibold">儲存這筆自動記帳的修改</span>
               <button
                 type="button"
                 onClick={() => setShowLearnModal(false)}
@@ -1869,88 +1873,128 @@ export function QuickEntryForm({
             </div>
 
             <div className="flex flex-col gap-2 text-xs">
-              {(
-                [
-                  ["only_this", "只改這筆", "僅更新目前這筆交易，不建立規則"],
-                  [
-                    "same_merchant",
-                    "以後同商家都這樣",
-                    "記住來源＋商家關鍵字，下次自動套用標題、分類與帳戶",
-                  ],
-                  [
-                    "same_format",
-                    "以後同通知格式都這樣",
-                    "記住通知格式 Regex，下次同格式通知自動套用",
-                  ],
-                ] as const
-              ).map(([val, title, sub]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setLearnMode(val)}
-                  className={`flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors ${
-                    learnMode === val
-                      ? "border-[var(--accent)] bg-[var(--accent)]/10"
-                      : "border-[var(--border)] bg-[var(--surface-subtle)]"
-                  }`}
-                >
-                  <span className={learnMode === val ? "font-semibold text-[var(--accent)]" : ""}>
-                    {title}
-                  </span>
-                  <span className="text-[11px] text-[var(--text-secondary)]">
-                    {sub}
-                  </span>
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => setLearnMode("only_this")}
+                className={`flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors ${
+                  learnMode === "only_this"
+                    ? "border-[var(--accent)] bg-[var(--accent)]/10"
+                    : "border-[var(--border)] bg-[var(--surface-subtle)]"
+                }`}
+              >
+                <span className={learnMode === "only_this" ? "font-semibold text-[var(--accent)]" : ""}>
+                  只改這筆（預設）
+                </span>
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  只更新目前這筆紀錄，不記住規則
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (learnMode === "only_this") setLearnMode("same_merchant");
+                }}
+                className={`flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors ${
+                  learnMode !== "only_this"
+                    ? "border-[var(--accent)] bg-[var(--accent)]/10"
+                    : "border-[var(--border)] bg-[var(--surface-subtle)]"
+                }`}
+              >
+                <span className={learnMode !== "only_this" ? "font-semibold text-[var(--accent)]" : ""}>
+                  以後遇到「{learnKeyword || description || "同商家"}」都這樣記
+                </span>
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  下次自動套用：{description.trim() || learnKeyword} · {getAccountLabel(toAccountId)}（{getAccountLabel(fromAccountId)}）
+                </span>
+              </button>
             </div>
 
             {learnMode !== "only_this" && (
               <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
-                    來源 App
+                    商家名稱
                   </span>
                   <input
                     type="text"
-                    value={learnSourcePattern}
-                    onChange={(e) => setLearnSourcePattern(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs"
+                    value={learnKeyword}
+                    onChange={(e) => setLearnKeyword(e.target.value)}
+                    placeholder="例如：寂合、全聯"
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
                   />
                 </div>
-                {learnMode === "same_merchant" ? (
-                  <div className="flex items-center gap-2">
-                    <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
-                      商家關鍵字
-                    </span>
-                    <input
-                      type="text"
-                      value={learnKeyword}
-                      onChange={(e) => setLearnKeyword(e.target.value)}
-                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
-                    />
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[var(--text-secondary)]">
-                      通知格式 Regex
-                    </span>
-                    <input
-                      type="text"
-                      value={learnRegex}
-                      onChange={(e) => setLearnRegex(e.target.value)}
-                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs"
-                    />
-                  </div>
-                )}
-                <label className="mt-1 flex cursor-pointer items-center gap-2 text-[11px] text-[var(--text-primary)]">
+
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[var(--text-primary)]">
                   <input
                     type="checkbox"
                     checked={learnApplyToPast}
                     onChange={(e) => setLearnApplyToPast(e.target.checked)}
                     className="h-4 w-4 accent-[var(--accent)]"
                   />
-                  <span>順便改過去同類的紀錄</span>
+                  <span>順便把過去同商家的紀錄也改成這樣</span>
                 </label>
+
+                <button
+                  type="button"
+                  onClick={() => setShowLearnAdvanced((v) => !v)}
+                  className="self-start text-[11px] text-[var(--text-secondary)] underline underline-offset-2"
+                >
+                  {showLearnAdvanced ? "收合進階條件" : "進階：自訂來源或通知格式"}
+                </button>
+
+                {showLearnAdvanced && (
+                  <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-2">
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--surface)] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setLearnMode("same_merchant")}
+                        className={`rounded-md py-1 ${
+                          learnMode === "same_merchant"
+                            ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                            : "text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        比對商家關鍵字
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLearnMode("same_format")}
+                        className={`rounded-md py-1 ${
+                          learnMode === "same_format"
+                            ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                            : "text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        比對通知格式 Regex
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                        來源 App
+                      </span>
+                      <input
+                        type="text"
+                        value={learnSourcePattern}
+                        onChange={(e) => setLearnSourcePattern(e.target.value)}
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs"
+                      />
+                    </div>
+                    {learnMode === "same_format" && (
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[11px] text-[var(--text-secondary)]">
+                          通知格式 Regex
+                        </span>
+                        <input
+                          type="text"
+                          value={learnRegex}
+                          onChange={(e) => setLearnRegex(e.target.value)}
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
