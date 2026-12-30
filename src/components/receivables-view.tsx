@@ -307,9 +307,39 @@ export function ReceivablesView({
     }
   }
 
+  const totalReceivable = arGroups.reduce((s, g) => s + g.totalOpenAmount, 0);
+  const totalPayable = apGroups.reduce((s, g) => s + g.totalOpenAmount, 0);
+
   return (
     <AppShell title="應收應付">
       <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1.5 text-center">
+          <div>
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">
+              待收總額
+            </p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight text-[var(--status-success)]">
+              {totalReceivable.toLocaleString()}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">
+              待還總額
+            </p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight text-[var(--status-alert)]">
+              {totalPayable.toLocaleString()}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] leading-tight text-[var(--text-secondary)]">
+              淨額
+            </p>
+            <p className="tabular-nums mt-0.5 text-[11px] leading-tight text-[var(--text-primary)]">
+              {(totalReceivable - totalPayable).toLocaleString()}
+            </p>
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
           <button
             type="button"
