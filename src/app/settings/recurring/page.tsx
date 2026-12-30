@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronLeft, Play, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { readClientCache, writeClientCache } from "@/lib/client-cache";
 
 interface RecurringRuleRow {
   id: string;
@@ -25,7 +26,9 @@ interface AccountOption {
 export default function SettingsRecurringPage() {
   const [rules, setRules] = React.useState<RecurringRuleRow[]>([]);
   const [accounts, setAccounts] = React.useState<AccountOption[]>([]);
+  const [loading, setLoading] = React.useState(true);
   const [showAdd, setShowAdd] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
 
   const [name, setName] = React.useState("");
   const [dayOfMonth, setDayOfMonth] = React.useState("28");
@@ -36,23 +39,39 @@ export default function SettingsRecurringPage() {
   const [msg, setMsg] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
-    const [rRes, aRes] = await Promise.all([
-      fetch("/api/v1/recurring"),
-      fetch("/api/v1/accounts"),
-    ]);
-    const rData = await rRes.json();
-    const aData = await aRes.json();
-    setRules(rData.rules ?? []);
-    const active = ((aData.accounts ?? []) as AccountOption[]).filter(
-      (a) => !a.isArchived
-    );
-    setAccounts(active);
-    const assetLiab = active.filter(
-      (a) => a.type === "ASSET" || a.type === "LIABILITY"
-    );
-    const exp = active.filter((a) => a.type === "EXPENSE");
-    if (assetLiab[0] && !fromId) setFromId(assetLiab[0].id);
-    if (exp[0] && !toId) setToId(exp[0].id);
+    const cachedRules = readClientCache<RecurringRuleRow[]>("recurring_rules");
+    if (cachedRules) {
+      setRules(cachedRules);
+      setLoading(false);
+    }
+    const cachedAccs = readClientCache<AccountOption[]>("all_accounts");
+    if (cachedAccs && cachedAccs.length > 0) {
+      setAccounts(cachedAccs.filter((a) => !a.isArchived));
+    }
+
+    try {
+      const [rRes, aRes] = await Promise.all([
+        fetch("/api/v1/recurring"),
+        fetch("/api/v1/accounts"),
+      ]);
+      const rData = await rRes.json();
+      const aData = await aRes.json();
+      const nextRules = (rData.rules ?? []) as RecurringRuleRow[];
+      setRules(nextRules);
+      writeClientCache("recurring_rules", nextRules);
+      const active = ((aData.accounts ?? []) as AccountOption[]).filter(
+        (a) => !a.isArchived
+      );
+      setAccounts(active);
+      const assetLiab = active.filter(
+        (a) => a.type === "ASSET" || a.type === "LIABILITY"
+      );
+      const exp = active.filter((a) => a.type === "EXPENSE");
+      if (assetLiab[0] && !fromId) setFromId(assetLiab[0].id);
+      if (exp[0] && !toId) setToId(exp[0].id);
+    } finally {
+      setLoading(false);
+    }
   }, [fromId, toId]);
 
   React.useEffect(() => {
@@ -68,28 +87,90 @@ export default function SettingsRecurringPage() {
   const toOptions =
     kind === "TRANSFER" || kind === "INCOME" ? assetLiab : expenseAccs;
 
-  async function handleCreate(e: React.FormEvent) {
+  function startEdit(r: RecurringRuleRow) {
+    try {
+      const tpl = JSON.parse(r.templatePayload) as {
+        kind?: "EXPENSE" | "INCOME" | "TRANSFER";
+        amount?: number;
+        fromAccountId?: string;
+        toAccountId?: string;
+      };
+      setEditingId(r.id);
+      setName(r.name);
+      setDayOfMonth(String(r.dayOfMonth ?? 1));
+      setKind(tpl.kind ?? "EXPENSE");
+      setAmount(String(tpl.amount ?? ""));
+      if (tpl.fromAccountId) setFromId(tpl.fromAccountId);
+      if (tpl.toAccountId) setToId(tpl.toAccountId);
+      setShowAdd(true);
+    } catch {}
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setName("");
+    setAmount("");
+    setDayOfMonth("28");
+    setKind("EXPENSE");
+    setShowAdd(false);
+  }
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !amount || !fromId || !toId) return;
-    const res = await fetch("/api/v1/recurring", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: name.trim(),
-        frequency: "MONTHLY",
-        dayOfMonth: Math.min(31, Math.max(1, Math.round(Number(dayOfMonth)))),
-        kind,
-        amount: Math.round(Number(amount)),
-        fromAccountId: fromId,
-        toAccountId: toId,
+    const payload = {
+      ...(editingId ? { id: editingId } : {}),
+      name: name.trim(),
+      frequency: "MONTHLY" as const,
+      dayOfMonth: Math.min(31, Math.max(1, Math.round(Number(dayOfMonth)))),
+      kind,
+      amount: Math.round(Number(amount)),
+      fromAccountId: fromId,
+      toAccountId: toId,
+    };
+
+    const prevRules = rules;
+    const optimisticRow: RecurringRuleRow = {
+      id: editingId ?? `opt-${Date.now()}`,
+      name: payload.name,
+      frequency: payload.frequency,
+      dayOfMonth: payload.dayOfMonth,
+      templatePayload: JSON.stringify({
+        kind: payload.kind,
+        amount: payload.amount,
+        fromAccountId: payload.fromAccountId,
+        toAccountId: payload.toAccountId,
       }),
-    });
-    if (res.ok) {
-      setShowAdd(false);
-      setName("");
-      setAmount("");
-      setMsg("已新增重複項目");
-      load();
+      lastRunAt: editingId
+        ? (rules.find((r) => r.id === editingId)?.lastRunAt ?? null)
+        : null,
+    };
+    const nextRules = editingId
+      ? rules.map((r) => (r.id === editingId ? optimisticRow : r))
+      : [...rules, optimisticRow];
+    setRules(nextRules);
+    writeClientCache("recurring_rules", nextRules);
+    const wasEditing = Boolean(editingId);
+    resetForm();
+    setMsg(wasEditing ? "已更新重複項目" : "已新增重複項目");
+
+    try {
+      const res = await fetch("/api/v1/recurring", {
+        method: wasEditing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        setRules(prevRules);
+        writeClientCache("recurring_rules", prevRules);
+        setMsg(wasEditing ? "更新失敗，已還原" : "新增失敗，已還原");
+        return;
+      }
+      void load();
+    } catch {
+      setRules(prevRules);
+      writeClientCache("recurring_rules", prevRules);
+      setMsg("網路錯誤，已還原");
     }
   }
 
@@ -106,10 +187,28 @@ export default function SettingsRecurringPage() {
   }
 
   async function handleDelete(id: string) {
-    await fetch(`/api/v1/recurring?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    load();
+    const prevRules = rules;
+    const nextRules = rules.filter((r) => r.id !== id);
+    setRules(nextRules);
+    writeClientCache("recurring_rules", nextRules);
+    if (editingId === id) resetForm();
+
+    try {
+      const res = await fetch(`/api/v1/recurring?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setRules(prevRules);
+        writeClientCache("recurring_rules", prevRules);
+        setMsg("刪除失敗，已還原");
+        return;
+      }
+      void load();
+    } catch {
+      setRules(prevRules);
+      writeClientCache("recurring_rules", prevRules);
+      setMsg("網路錯誤，刪除已還原");
+    }
   }
 
   return (
@@ -127,7 +226,14 @@ export default function SettingsRecurringPage() {
       headerRight={
         <button
           type="button"
-          onClick={() => setShowAdd((v) => !v)}
+          onClick={() => {
+            if (showAdd) {
+              resetForm();
+            } else {
+              setEditingId(null);
+              setShowAdd(true);
+            }
+          }}
           className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           aria-label="新增重複規則"
         >
@@ -144,9 +250,21 @@ export default function SettingsRecurringPage() {
 
         {showAdd && (
           <form
-            onSubmit={handleCreate}
+            onSubmit={handleSave}
             className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
           >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold">
+                {editingId ? "編輯重複項目" : "新增重複項目"}
+              </span>
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-[var(--text-secondary)]"
+              >
+                取消
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-subtle)] p-1">
               {(
                 [
@@ -274,13 +392,17 @@ export default function SettingsRecurringPage() {
               type="submit"
               className="rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[var(--accent-foreground)]"
             >
-              儲存規則
+              {editingId ? "更新規則" : "儲存規則"}
             </button>
           </form>
         )}
 
         <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-          {rules.length === 0 ? (
+          {loading ? (
+            <p className="p-8 text-center text-xs text-[var(--text-secondary)]">
+              讀取中...
+            </p>
+          ) : rules.length === 0 ? (
             <p className="p-8 text-center text-xs text-[var(--text-secondary)]">
               尚無重複設定，點右上角 + 新增每月固定扣款或定期定額
             </p>
@@ -296,15 +418,32 @@ export default function SettingsRecurringPage() {
                     key={r.id}
                     className="flex items-center justify-between px-3 py-2"
                   >
-                    <div>
+                    <button
+                      type="button"
+                      onClick={() => startEdit(r)}
+                      className="min-w-0 flex-1 text-left"
+                    >
                       <p className="text-xs">{r.name}</p>
                       <p className="tabular-nums text-[11px] text-[var(--text-secondary)]">
                         每月 {r.dayOfMonth ?? 1} 日 ·{" "}
-                        {tpl.kind === "TRANSFER" ? "轉帳" : "支出"} $
-                        {tpl.amount.toLocaleString()}
+                        {tpl.kind === "TRANSFER"
+                          ? "轉帳"
+                          : tpl.kind === "INCOME"
+                            ? "收入"
+                            : "支出"}{" "}
+                        $ {tpl.amount.toLocaleString()}
                       </p>
-                    </div>
+                    </button>
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(r)}
+                        title="編輯"
+                        aria-label="編輯重複規則"
+                        className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleRunNow(r.id)}

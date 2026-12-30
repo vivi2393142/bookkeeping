@@ -111,6 +111,46 @@ export async function POST(req: Request) {
   return NextResponse.json({ id }, { status: 201 });
 }
 
+const PatchRecurringSchema = CreateRecurringSchema.extend({
+  id: z.string().min(1),
+});
+
+export async function PATCH(req: Request) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await req.json();
+  const parsed = PatchRecurringSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid recurring rule", issues: parsed.error.issues },
+      { status: 400 }
+    );
+  }
+
+  const d = parsed.data;
+  const nextRun = new Date();
+  if (d.dayOfMonth) nextRun.setUTCDate(Math.min(28, d.dayOfMonth));
+
+  await db
+    .update(recurringRules)
+    .set({
+      name: d.name.trim(),
+      frequency: d.frequency,
+      dayOfMonth: d.dayOfMonth ?? 1,
+      templatePayload: JSON.stringify({
+        kind: d.kind,
+        amount: d.amount,
+        fromAccountId: d.fromAccountId,
+        toAccountId: d.toAccountId,
+      }),
+      nextRunAt: nextRun.toISOString(),
+    })
+    .where(eq(recurringRules.id, d.id));
+
+  return NextResponse.json({ ok: true });
+}
+
 export async function DELETE(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
